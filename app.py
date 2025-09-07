@@ -31,6 +31,9 @@ def fetch_stock_data(symbol, start_date, end_date, retries=3, delay=5):
             data = yf.download(symbol, start=start_date, end=end_date, interval='1d', auto_adjust=False, threads=True)
             if not data.empty:
                 data.reset_index(inplace=True)
+                # Handle MultiIndex columns for single stock downloads
+                if isinstance(data.columns, pd.MultiIndex):
+                    data.columns = data.columns.droplevel(1)
                 return data
         except requests.exceptions.RequestException as e:
             st.warning(f"Attempt {attempt+1} failed: {e}")

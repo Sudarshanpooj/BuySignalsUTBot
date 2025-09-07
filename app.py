@@ -21,7 +21,7 @@ st.set_page_config(
     initial_sidebar_state="expanded"
 )
 
-@st.cache_data(ttl=300)  # Cache for 5 minutes
+@st.cache_data(ttl=600)  # Cache for 5 minutes
 def fetch_stock_data(symbol, start_date, end_date, retries=3, delay=5):
     """
     Fetch stock data from Yahoo Finance with retry logic
@@ -244,7 +244,7 @@ def main():
                 with col1:
                     st.metric(
                         "Current Price", 
-                        f"${current_price}", 
+                        f"₹{current_price}", 
                         delta=f"{price_change} ({price_change_pct}%)"
                     )
                 
@@ -258,7 +258,7 @@ def main():
                 
                 with col4:
                     trailing_stop = round(analyzed_data["xATRTrailingStop"].iloc[-1], 2)
-                    st.metric("Trailing Stop", f"${trailing_stop}")
+                    st.metric("Trailing Stop", f"₹{trailing_stop}")
 
                 # Generate and display chart
                 with st.spinner("Generating chart..."):

@@ -24,6 +24,9 @@ def fetch_stock_data(symbol, retries=3, delay=5):
             data = yf.download(symbol, start=Start, end=End, interval='1d', auto_adjust=False, threads=True)
             if not data.empty:
                 data.reset_index(inplace=True)
+                # Handle MultiIndex columns for single stock downloads
+                if isinstance(data.columns, pd.MultiIndex):
+                    data.columns = data.columns.droplevel(1)
                 return data
         except requests.exceptions.RequestException as e:
             print(f"Attempt {attempt+1} failed: {e}")
@@ -98,14 +101,17 @@ def main():
         # Get company info
         st = yf.Ticker(symbol)
         try:
-            company_info = st.fast_info
-            PE = company_info.get("trailingPE", "N/A")
-        except Exception:
-            try:
-                company_info = st.get_info()
-                PE = company_info.get("trailingPE", "N/A")
-            except:
+            # Use get_info() directly since fast_info doesn't have PE data
+            company_info = st.get_info()
+            PE = company_info.get("trailingPE")
+            
+            # Format PE or use N/A if not available
+            if PE is not None and isinstance(PE, (int, float)) and PE > 0:
+                PE = round(PE, 2)
+            else:
                 PE = "N/A"
+        except Exception:
+            PE = "N/A"
 
         # Apply UT Bot analysis
         print("Calculating UT Bot indicators...")

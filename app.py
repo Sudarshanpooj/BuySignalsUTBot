@@ -112,16 +112,15 @@ def get_company_info(symbol):
     """
     try:
         st_ticker = yf.Ticker(symbol)
-        try:
-            company_info = st_ticker.fast_info
-            PE = company_info.get("trailingPE", "N/A")
-        except Exception:
-            try:
-                company_info = st_ticker.get_info()
-                PE = company_info.get("trailingPE", "N/A")
-            except:
-                PE = "N/A"
-        return PE
+        # Use get_info() directly since fast_info doesn't have PE data
+        company_info = st_ticker.get_info()
+        PE = company_info.get("trailingPE")
+        
+        # Return formatted PE or N/A if not available
+        if PE is not None and isinstance(PE, (int, float)) and PE > 0:
+            return round(PE, 2)
+        else:
+            return "N/A"
     except Exception as e:
         st.warning(f"Could not fetch company info: {e}")
         return "N/A"

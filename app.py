@@ -182,7 +182,7 @@ def main():
     with col1:
         start_date = st.date_input(
             "Start Date",
-            value=datetime(2024, 1, 1),
+            value=datetime(2024, 8, 1),
             max_value=datetime.now()
         )
     
@@ -268,7 +268,7 @@ def main():
                 st.subheader("Recent Trading Signals")
                 
                 # Get recent signals (last 10 days)
-                recent_data = analyzed_data.tail(10)
+                recent_data = analyzed_data.tail(16)
                 buy_signals = recent_data[recent_data['Buy'] == True]
                 sell_signals = recent_data[recent_data['Sell'] == True]
                 
@@ -278,7 +278,7 @@ def main():
                     st.write("**Recent Buy Signals:**")
                     if not buy_signals.empty:
                         for idx, row in buy_signals.iterrows():
-                            st.write(f"🟢 {row['Date'].strftime('%Y-%m-%d')}: ${round(row['Close'], 2)}")
+                            st.write(f"🟢 {row['Date'].strftime('%Y-%m-%d')}: ₹{round(row['Close'], 2)}")
                     else:
                         st.write("No recent buy signals")
                 
@@ -286,7 +286,7 @@ def main():
                     st.write("**Recent Sell Signals:**")
                     if not sell_signals.empty:
                         for idx, row in sell_signals.iterrows():
-                            st.write(f"🔴 {row['Date'].strftime('%Y-%m-%d')}: ${round(row['Close'], 2)}")
+                            st.write(f"🔴 {row['Date'].strftime('%Y-%m-%d')}: ₹{round(row['Close'], 2)}")
                     else:
                         st.write("No recent sell signals")
 

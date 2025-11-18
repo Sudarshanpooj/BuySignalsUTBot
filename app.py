@@ -41,14 +41,18 @@ st.set_page_config(page_title="UT Bot Stock Analysis",
 #         time.sleep(delay)
 
 #     raise Exception(f"Failed to fetch data for {symbol} after {retries} attempts")
-
 def fetch_stock_data(symbol, start_date, end_date, retries=3, delay=5):
     """
     Fetch stock data from Yahoo Finance with retry logic
     """
     for attempt in range(retries):
         try:
-            data = yf.download(symbol, start=start_date, end=end_date, interval='1d', auto_adjust=False, threads=True)
+            data = yf.download(symbol,
+                               start=start_date,
+                               end=end_date,
+                               interval='1d',
+                               auto_adjust=False,
+                               threads=True)
             if not data.empty:
                 data.reset_index(inplace=True)
                 # Handle MultiIndex columns for single stock downloads
@@ -60,8 +64,9 @@ def fetch_stock_data(symbol, start_date, end_date, retries=3, delay=5):
         except Exception as e:
             st.warning(f"Attempt {attempt+1} failed: {e}")
         time.sleep(delay)
-    
-    raise Exception(f"Failed to fetch data for {symbol} after {retries} attempts")
+
+    raise Exception(
+        f"Failed to fetch data for {symbol} after {retries} attempts")
 
 
 def calculate_atr(data, atr_period):
@@ -242,7 +247,8 @@ def main():
     </style>
     <div class="main-title">📈 UT Bot Stock Analysis</div>
     <div class="subtitle">Real-time stock analysis with dynamic trailing stops</div>
-    """, unsafe_allow_html=True)
+    """,
+                unsafe_allow_html=True)
 
     # Sidebar for parameters
     st.sidebar.header("Configuration")
@@ -259,7 +265,7 @@ def main():
     col1, col2 = st.sidebar.columns(2)
     with col1:
         start_date = st.date_input("Start Date",
-                                   value=datetime(2024, 9, 1),
+                                   value=datetime(2024, 6, 1),
                                    max_value=datetime.now())
 
     with col2:

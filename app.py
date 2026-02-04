@@ -21,7 +21,7 @@ st.set_page_config(
     initial_sidebar_state="expanded"
 )
 
-@st.cache_data(ttl=600)  # Cache for 5 minutes
+@st.cache_data(ttl=600)  # Cache for 10 minutes
 def fetch_stock_data(symbol, start_date, end_date, retries=3, delay=5):
     """
     Fetch stock data from Yahoo Finance with retry logic
@@ -160,6 +160,41 @@ def create_mplfinance_chart(data, symbol, key_value, atr_period):
     
     return fig, current_price, PE
 
+def create_ema_chart(data, symbol):
+    """
+    Create a chart with 50 EMA and 200 EMA
+    """
+    chart_data = data.copy()
+    chart_data['Date'] = pd.to_datetime(chart_data['Date'])
+    chart_data.set_index('Date', inplace=True)
+    
+    # Calculate EMAs
+    chart_data['EMA50'] = chart_data['Close'].ewm(span=50, adjust=False).mean()
+    chart_data['EMA200'] = chart_data['Close'].ewm(span=200, adjust=False).mean()
+    
+    # Create additional plots
+    ap_ema = [
+        mpf.make_addplot(chart_data['EMA50'], color='blue', width=1.0),
+        mpf.make_addplot(chart_data['EMA200'], color='red', width=1.0)
+    ]
+    
+    # Create custom style
+    my_style = mpf.make_mpf_style(base_mpf_style='charles', rc={'font.size': 12, 'axes.titlesize': 14})
+    
+    # Create the plot
+    fig, axes = mpf.plot(chart_data, 
+                        type='candle', 
+                        style=my_style, 
+                        addplot=ap_ema, 
+                        title=f'EMA Analysis: {symbol} (50 & 200 EMA)',
+                        ylabel='Price', 
+                        figsize=(15, 10), 
+                        volume=True,
+                        returnfig=True,
+                        warn_too_much_data=10000)
+    
+    return fig
+
 def main():
     """
     Main Streamlit application
@@ -182,7 +217,7 @@ def main():
     with col1:
         start_date = st.date_input(
             "Start Date",
-            value=datetime(2024, 1, 1),
+            value=datetime(2024, 7, 1),
             max_value=datetime.now()
         )
     
@@ -259,10 +294,16 @@ def main():
                     trailing_stop = round(analyzed_data["xATRTrailingStop"].iloc[-1], 2)
                     st.metric("Trailing Stop", f"₹{trailing_stop}")
 
-                # Generate and display chart
-                with st.spinner("Generating chart..."):
+                # Generate and display UT Bot chart
+                with st.spinner("Generating UT Bot chart..."):
                     fig, current_price, PE = create_mplfinance_chart(analyzed_data, symbol, key_value, atr_period)
                     st.pyplot(fig)
+
+                # Generate and display EMA chart
+                with st.spinner("Generating EMA chart..."):
+                    st.subheader("EMA Analysis (50 & 200)")
+                    fig_ema = create_ema_chart(analyzed_data, symbol)
+                    st.pyplot(fig_ema)
 
                 # Trading signals summary
                 st.subheader("Recent Trading Signals")
@@ -290,54 +331,24 @@ def main():
                     else:
                         st.write("No recent sell signals")
 
-                # Download option for chart
+                # Export Options (Simplified)
                 st.subheader("Export Options")
-                
-                # Save chart as bytes
                 img_buffer = io.BytesIO()
                 fig.savefig(img_buffer, format='png', dpi=150, bbox_inches='tight')
                 img_buffer.seek(0)
                 
                 st.download_button(
-                    label="📥 Download Chart",
+                    label="📥 Download UT Bot Chart",
                     data=img_buffer.getvalue(),
                     file_name=f"{symbol}_ut_bot_analysis.png",
                     mime="image/png"
                 )
-
-                # Data table (optional)
-                with st.expander("View Raw Data"):
-                    st.dataframe(
-                        analyzed_data[['Date', 'Open', 'High', 'Low', 'Close', 'Volume', 
-                                     'xATRTrailingStop', 'Position', 'Buy', 'Sell']].tail(20),
-                        use_container_width=True
-                    )
 
             except Exception as e:
                 st.error(f"Error during analysis: {str(e)}")
                 st.error("Please check the stock symbol and try again.")
         else:
             st.warning("Please enter a valid stock symbol.")
-
-    # Information panel
-    with st.expander("ℹ️ About UT Bot Indicator"):
-        st.markdown("""
-        **UT Bot (Ultimate Trend Bot)** is a trend-following indicator that uses ATR (Average True Range) 
-        to create dynamic trailing stops. 
-        
-        **Key Features:**
-        - **Trailing Stop**: Automatically adjusts stop levels based on market volatility
-        - **Buy Signals**: Generated when price crosses above the trailing stop
-        - **Sell Signals**: Generated when price crosses below the trailing stop
-        - **Key Value**: Controls sensitivity (higher = less sensitive)
-        - **ATR Period**: Lookback period for volatility calculation
-        
-        **How to Use:**
-        1. Enter a stock symbol (e.g., AAPL, TSLA, RELIANCE.NS)
-        2. Adjust the Key Value and ATR Period as needed
-        3. Click "Run Analysis" to generate signals
-        4. Green triangles = Buy signals, Red triangles = Sell signals
-        """)
 
 if __name__ == "__main__":
     main()

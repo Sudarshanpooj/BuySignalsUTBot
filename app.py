@@ -17,21 +17,43 @@ st.set_page_config(
     page_title="UT Bot Stock Analysis",
     page_icon="📈",
     layout="wide",
-    initial_sidebar_state="expanded"
+    initial_sidebar_state="collapsed"
 )
 
-# Custom CSS for font sizes
+# Custom CSS for compact UI and alignment
 st.markdown("""
     <style>
+    .main .block-container {
+        padding-top: 2rem;
+        padding-bottom: 1rem;
+        max-width: 95%;
+    }
     .title-font {
-        font-size: 24px !important;
+        font-size: 22px !important;
         font-weight: bold;
+        margin-bottom: 0.5rem;
     }
     [data-testid="stMetricValue"] {
-        font-size: 18px !important;
+        font-size: 16px !important;
     }
     [data-testid="stMetricLabel"] {
-        font-size: 14px !important;
+        font-size: 12px !important;
+    }
+    div[data-testid="stExpander"] div[role="button"] p {
+        font-size: 14px;
+        font-weight: bold;
+    }
+    /* Reduce vertical padding in columns */
+    div[data-testid="column"] {
+        padding: 0 5px;
+    }
+    /* Styling for the input-group look */
+    div.stTextInput > label, div.stSelectbox > label {
+        display: none;
+    }
+    .stButton > button {
+        width: 100%;
+        margin-top: 0px;
     }
     </style>
     """, unsafe_allow_html=True)
@@ -85,7 +107,6 @@ def ut_bot(data, key_value=4, atr_period=21):
             data.at[data.index[i], 'Position'] = -1
         else:
             data.at[data.index[i], 'Position'] = data['Position'].iloc[i-1]
-    data['xcolor'] = np.where(data['Position'] == -1, 'red', np.where(data['Position'] == 1, 'green', 'blue'))
     data['Buy'] = (data['Close'] > data['xATRTrailingStop']) & (data['Close'].shift(1) <= data['xATRTrailingStop'].shift(1))
     data['Sell'] = (data['Close'] < data['xATRTrailingStop']) & (data['Close'].shift(1) >= data['xATRTrailingStop'].shift(1))
     data['Buy_Signal'] = np.where(data['Buy'], data['Close'], np.nan)
@@ -100,8 +121,7 @@ def get_company_info(symbol):
         PE = company_info.get("trailingPE")
         if PE is not None and isinstance(PE, (int, float)) and PE > 0:
             return round(PE, 2)
-        else:
-            return "N/A"
+        return "N/A"
     except Exception:
         return "N/A"
 
@@ -110,15 +130,15 @@ def create_mplfinance_chart(data, symbol, key_value, atr_period):
     chart_data['Date'] = pd.to_datetime(chart_data['Date'])
     chart_data.set_index('Date', inplace=True)
     ap0 = [mpf.make_addplot(chart_data['xATRTrailingStop'], color='black', width=0.65)]
-    ap0.append(mpf.make_addplot(chart_data['Buy_Signal'], type='scatter', markersize=100, marker='^', color='green'))
-    ap0.append(mpf.make_addplot(chart_data['Sell_Signal'], type='scatter', markersize=100, marker='v', color='red'))
+    ap0.append(mpf.make_addplot(chart_data['Buy_Signal'], type='scatter', markersize=80, marker='^', color='green'))
+    ap0.append(mpf.make_addplot(chart_data['Sell_Signal'], type='scatter', markersize=80, marker='v', color='red'))
     current_price = round(chart_data["Close"].iloc[-1], 2)
     PE = get_company_info(symbol)
-    my_style = mpf.make_mpf_style(base_mpf_style='charles', rc={'font.size': 12, 'axes.titlesize': 14})
+    my_style = mpf.make_mpf_style(base_mpf_style='charles', rc={'font.size': 10, 'axes.titlesize': 12})
     fig, axes = mpf.plot(chart_data, type='candle', style=my_style, addplot=ap0, 
-                        title=f'UT Bot Analysis: {symbol} @{current_price} | PE: {round(float(PE), 1) if PE != "N/A" else "N/A"} | Key: {key_value} | ATR: {atr_period}',
-                        ylabel='Price', figsize=(15, 10), volume=True, returnfig=True, warn_too_much_data=10000)
-    return fig, current_price, PE
+                        title=f'{symbol} @{current_price} | PE: {PE} | Key: {key_value} | ATR: {atr_period}',
+                        ylabel='Price', figsize=(12, 7), volume=True, returnfig=True, warn_too_much_data=10000)
+    return fig
 
 def create_ema_chart(data, symbol):
     chart_data = data.copy()
@@ -126,101 +146,105 @@ def create_ema_chart(data, symbol):
     chart_data.set_index('Date', inplace=True)
     chart_data['EMA50'] = chart_data['Close'].ewm(span=50, adjust=False).mean()
     chart_data['EMA200'] = chart_data['Close'].ewm(span=200, adjust=False).mean()
-    ap_ema = [mpf.make_addplot(chart_data['EMA50'], color='blue', width=1.0), mpf.make_addplot(chart_data['EMA200'], color='red', width=1.0)]
-    my_style = mpf.make_mpf_style(base_mpf_style='charles', rc={'font.size': 12, 'axes.titlesize': 14})
-    fig, axes = mpf.plot(chart_data, type='candle', style=my_style, addplot=ap_ema, title=f'EMA Analysis: {symbol} (50 & 200 EMA)',
-                        ylabel='Price', figsize=(15, 10), volume=True, returnfig=True, warn_too_much_data=10000)
+    ap_ema = [mpf.make_addplot(chart_data['EMA50'], color='blue', width=0.8), mpf.make_addplot(chart_data['EMA200'], color='red', width=0.8)]
+    my_style = mpf.make_mpf_style(base_mpf_style='charles', rc={'font.size': 10, 'axes.titlesize': 12})
+    fig, axes = mpf.plot(chart_data, type='candle', style=my_style, addplot=ap_ema, title=f'{symbol} (50 & 200 EMA)',
+                        ylabel='Price', figsize=(12, 7), volume=True, returnfig=True, warn_too_much_data=10000)
     return fig
 
 def main():
     st.markdown('<p class="title-font">📈 UT Bot Stock Analysis</p>', unsafe_allow_html=True)
-    st.markdown("Interactive stock analysis using UT Bot indicator with ATR trailing stop")
-
-    st.sidebar.header("Configuration")
     
-    col_sym, col_ext = st.sidebar.columns([2, 1])
-    with col_sym:
-        symbol_input = st.text_input("Stock Symbol", value="AAPL", help="Enter symbol").upper().strip()
-    with col_ext:
-        extension = st.selectbox("Suffix", options=["None", ".NS", ".BO"], index=0)
+    # Top Filter Bar
+    filter_col1, filter_col2, filter_col3, filter_col4, filter_col5 = st.columns([2.5, 1, 1.5, 1.5, 1])
+    
+    with filter_col1:
+        # Stock symbol input and suffix selector side-by-side
+        sub_col1, sub_col2 = st.columns([2, 1])
+        with sub_col1:
+            symbol_input = st.text_input("Sym", value="AAPL", placeholder="Symbol").upper().strip()
+        with sub_col2:
+            extension = st.selectbox("Ext", options=["None", ".NS", ".BO"], index=0)
     
     full_symbol = symbol_input
     if extension != "None" and not symbol_input.endswith(extension):
         full_symbol = f"{symbol_input}{extension}"
 
-    col1, col2 = st.sidebar.columns(2)
-    with col1:
-        start_date = st.date_input("Start Date", value=datetime(2024, 7, 1), max_value=datetime.now())
-    with col2:
-        end_date = st.date_input("End Date", value=datetime.now() + timedelta(days=1), max_value=datetime.now() + timedelta(days=1))
+    with filter_col2:
+        # Placeholder for spacing or alignment
+        st.write("")
+        st.write("")
 
-    st.sidebar.subheader("UT Bot Parameters")
-    key_value = st.sidebar.slider("Key Value", min_value=1.0, max_value=10.0, value=4.0, step=0.5)
-    atr_period = st.sidebar.slider("ATR Period", min_value=5, max_value=50, value=21)
+    with filter_col3:
+        start_date = st.date_input("Start", value=datetime(2024, 7, 1), max_value=datetime.now())
+    
+    with filter_col4:
+        end_date = st.date_input("End", value=datetime.now() + timedelta(days=1), max_value=datetime.now() + timedelta(days=1))
+    
+    with filter_col5:
+        st.write("") # vertical alignment
+        run_btn = st.button("Analyze", type="primary")
 
-    if st.sidebar.button("Run Analysis", type="primary"):
+    # Advanced Settings
+    with st.expander("Advanced Settings"):
+        adv_col1, adv_col2 = st.columns(2)
+        with adv_col1:
+            key_value = st.slider("Key Value", 1.0, 10.0, 4.0, 0.5)
+        with adv_col2:
+            atr_period = st.slider("ATR Period", 5, 50, 21)
+
+    if run_btn:
         if symbol_input:
             try:
-                with st.spinner(f"Fetching data for {full_symbol}..."):
+                with st.spinner("Loading..."):
                     data = fetch_stock_data(full_symbol, start_date.strftime('%Y-%m-%d'), end_date.strftime('%Y-%m-%d'))
                     if data.empty:
-                        st.error(f"No data found for: {full_symbol}")
+                        st.error(f"No data for: {full_symbol}")
                         return
-                
-                with st.spinner("Calculating indicators..."):
                     analyzed_data = ut_bot(data, key_value, atr_period)
                 
-                st.success(f"Analysis completed for {full_symbol}")
+                # Metrics Row
                 current_price = round(analyzed_data["Close"].iloc[-1], 2)
                 price_change = round(analyzed_data["Close"].iloc[-1] - analyzed_data["Close"].iloc[-2], 2)
                 price_change_pct = round((price_change / analyzed_data["Close"].iloc[-2]) * 100, 2)
                 PE = get_company_info(full_symbol)
-                
-                col1, col2, col3, col4 = st.columns(4)
-                with col1:
-                    st.metric("Current Price", f"₹{current_price}", delta=f"{price_change} ({price_change_pct}%)")
-                with col2:
-                    st.metric("PE Ratio", PE)
-                with col3:
-                    latest_position = analyzed_data["Position"].iloc[-1]
-                    position_text = "Long" if latest_position == 1 else "Short" if latest_position == -1 else "Neutral"
-                    st.metric("Current Position", position_text)
-                with col4:
-                    trailing_stop = round(analyzed_data["xATRTrailingStop"].iloc[-1], 2)
-                    st.metric("Trailing Stop", f"₹{trailing_stop}")
+                latest_position = analyzed_data["Position"].iloc[-1]
+                position_text = "Long" if latest_position == 1 else "Short" if latest_position == -1 else "Neutral"
+                trailing_stop = round(analyzed_data["xATRTrailingStop"].iloc[-1], 2)
 
-                with st.spinner("Generating charts..."):
-                    fig, _, _ = create_mplfinance_chart(analyzed_data, full_symbol, key_value, atr_period)
-                    st.pyplot(fig)
-                    st.subheader("EMA Analysis (50 & 200)")
+                m_col1, m_col2, m_col3, m_col4 = st.columns(4)
+                m_col1.metric("Price", f"₹{current_price}", f"{price_change} ({price_change_pct}%)")
+                m_col2.metric("PE", PE)
+                m_col3.metric("Pos", position_text)
+                m_col4.metric("Stop", f"₹{trailing_stop}")
+
+                # Charts
+                tab1, tab2 = st.tabs(["UT Bot", "EMA 50/200"])
+                with tab1:
+                    st.pyplot(create_mplfinance_chart(analyzed_data, full_symbol, key_value, atr_period))
+                with tab2:
                     st.pyplot(create_ema_chart(analyzed_data, full_symbol))
 
-                st.subheader("Recent Trading Signals")
-                recent_data = analyzed_data.tail(10)
-                buy_signals = recent_data[recent_data['Buy'] == True]
-                sell_signals = recent_data[recent_data['Sell'] == True]
-                c1, c2 = st.columns(2)
-                with c1:
-                    st.write("**Recent Buy:**")
-                    if not buy_signals.empty:
-                        for _, r in buy_signals.iterrows(): st.write(f"🟢 {r['Date'].strftime('%Y-%m-%d')}: ${round(r['Close'], 2)}")
-                    else: st.write("None")
-                with c2:
-                    st.write("**Recent Sell:**")
-                    if not sell_signals.empty:
-                        for _, r in sell_signals.iterrows(): st.write(f"🔴 {r['Date'].strftime('%Y-%m-%d')}: ${round(r['Close'], 2)}")
-                    else: st.write("None")
-
-                st.subheader("Export")
-                img_buffer = io.BytesIO()
-                fig.savefig(img_buffer, format='png', dpi=150, bbox_inches='tight')
-                img_buffer.seek(0)
-                st.download_button(label="📥 Download UT Bot Chart", data=img_buffer.getvalue(), file_name=f"{full_symbol}_analysis.png", mime="image/png")
+                # Export & Signals
+                sig_col1, sig_col2 = st.columns([2, 1])
+                with sig_col1:
+                    recent_data = analyzed_data.tail(5)
+                    buy_sig = recent_data[recent_data['Buy'] == True]
+                    sell_sig = recent_data[recent_data['Sell'] == True]
+                    if not buy_sig.empty:
+                        for _, r in buy_sig.iterrows(): st.write(f"🟢 Buy: {r['Date'].strftime('%m-%d')} @ {round(r['Close'], 2)}")
+                    if not sell_sig.empty:
+                        for _, r in sell_sig.iterrows(): st.write(f"🔴 Sell: {r['Date'].strftime('%m-%d')} @ {round(r['Close'], 2)}")
+                with sig_col2:
+                    img_buffer = io.BytesIO()
+                    fig_save, _ = mpf.plot(analyzed_data.tail(100).set_index(pd.to_datetime(analyzed_data.tail(100)['Date'])), type='candle', returnfig=True)
+                    plt.savefig(img_buffer, format='png', dpi=100)
+                    st.download_button("📥 Save", img_buffer.getvalue(), f"{full_symbol}.png", "image/png")
 
             except Exception as e:
-                st.error(f"Error: {str(e)}")
+                st.error(f"Error: {e}")
         else:
-            st.warning("Enter a symbol.")
+            st.warning("Enter symbol.")
 
 if __name__ == "__main__":
     main()

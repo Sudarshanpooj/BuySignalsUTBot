@@ -11,6 +11,7 @@ import time
 import requests
 import io
 import base64
+import streamlit.components.v1 as components
 
 # Set page configuration
 st.set_page_config(
@@ -54,6 +55,9 @@ st.markdown("""
     .stButton > button {
         width: 100%;
         margin-top: 0px;
+    }
+    iframe {
+        border-radius: 10px;
     }
     </style>
     """, unsafe_allow_html=True)
@@ -153,6 +157,12 @@ def create_ema_chart(data, symbol):
     return fig
 
 def main():
+    # Initialize session state for symbol if not exists
+    if 'symbol_to_analyze' not in st.session_state:
+        st.session_state['symbol_to_analyze'] = "AAPL"
+    if 'suffix_to_use' not in st.session_state:
+        st.session_state['suffix_to_use'] = "None"
+
     st.markdown('<p class="title-font">📈 UT Bot Stock Analysis</p>', unsafe_allow_html=True)
     
     # Top Filter Bar
@@ -162,16 +172,19 @@ def main():
         # Stock symbol input and suffix selector side-by-side
         sub_col1, sub_col2 = st.columns([2, 1])
         with sub_col1:
-            symbol_input = st.text_input("Sym", value="AAPL", placeholder="Symbol").upper().strip()
+            symbol_input = st.text_input("Sym", value=st.session_state['symbol_to_analyze'], placeholder="Symbol", key="symbol_text_input").upper().strip()
         with sub_col2:
-            extension = st.selectbox("Ext", options=["None", ".NS", ".BO"], index=0)
+            extension = st.selectbox("Ext", options=["None", ".NS", ".BO"], index=["None", ".NS", ".BO"].index(st.session_state['suffix_to_use']), key="suffix_select")
     
+    # Update session state
+    st.session_state['symbol_to_analyze'] = symbol_input
+    st.session_state['suffix_to_use'] = extension
+
     full_symbol = symbol_input
     if extension != "None" and not symbol_input.endswith(extension):
         full_symbol = f"{symbol_input}{extension}"
 
     with filter_col2:
-        # Placeholder for spacing or alignment
         st.write("")
         st.write("")
 
@@ -192,6 +205,30 @@ def main():
             key_value = st.slider("Key Value", 1.0, 10.0, 4.0, 0.5)
         with adv_col2:
             atr_period = st.slider("ATR Period", 5, 50, 21)
+
+    # Tabs for main content
+    tab1, tab2, tab3 = st.tabs(["UT Bot", "EMA 50/200", "Momentum Stocks (Screener)"])
+
+    with tab3:
+        st.markdown("### Momentum Stocks Screener")
+        st.info("Click on a symbol in the list below. Note: Auto-entry works by updating the input field above.")
+        
+        # Display Chartink Screener via iframe
+        # Using a general MOMENTUM stocks URL or common chartink embed approach
+        # Note: Chartink embed usually needs a specific scan ID. 
+        # For demonstration, we use a public momentum scan or the general site if not specific.
+        components.iframe("https://chartink.com/screener/momentum-stocks-168", height=600, scrolling=True)
+        
+        # Manual Entry Helper for Screener
+        st.markdown("---")
+        st.markdown("#### Screener Symbol Helper")
+        quick_sym = st.text_input("Found a symbol? Type it here to quick-load:", placeholder="e.g. RELIANCE")
+        if st.button("Load Symbol"):
+            st.session_state['symbol_to_analyze'] = quick_sym.upper().strip()
+            # If it looks like an Indian stock and suffix is None, maybe default to .NS
+            if quick_sym and extension == "None":
+                 st.session_state['suffix_to_use'] = ".NS"
+            st.rerun()
 
     if run_btn:
         if symbol_input:
@@ -218,8 +255,6 @@ def main():
                 m_col3.metric("Pos", position_text)
                 m_col4.metric("Stop", f"₹{trailing_stop}")
 
-                # Charts
-                tab1, tab2 = st.tabs(["UT Bot", "EMA 50/200"])
                 with tab1:
                     st.pyplot(create_mplfinance_chart(analyzed_data, full_symbol, key_value, atr_period))
                 with tab2:
@@ -237,6 +272,7 @@ def main():
                         for _, r in sell_sig.iterrows(): st.write(f"🔴 Sell: {r['Date'].strftime('%m-%d')} @ {round(r['Close'], 2)}")
                 with sig_col2:
                     img_buffer = io.BytesIO()
+                    # Fix for returnfig
                     fig_save, _ = mpf.plot(analyzed_data.tail(100).set_index(pd.to_datetime(analyzed_data.tail(100)['Date'])), type='candle', returnfig=True)
                     plt.savefig(img_buffer, format='png', dpi=100)
                     st.download_button("📥 Save", img_buffer.getvalue(), f"{full_symbol}.png", "image/png")

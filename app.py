@@ -58,6 +58,7 @@ st.markdown("""
     }
     iframe {
         border-radius: 10px;
+        border: none;
     }
     </style>
     """, unsafe_allow_html=True)
@@ -211,10 +212,11 @@ def main():
 
     with tab3:
         st.markdown("### Momentum Stocks Screener")
-        st.info("Identify a symbol in the screener below, then use the helper to load it for analysis.")
+        st.info("Chartink might block direct embedding due to security policies. Use the button below to open it in a new tab if it doesn't load.")
+        
+        st.link_button("🚀 Open Chartink Screener", "https://chartink.com/screener/momentum-stocks-168")
         
         # Display Chartink Screener via iframe
-        # embedding momentum stocks scan 168
         components.iframe("https://chartink.com/screener/momentum-stocks-168", height=600, scrolling=True)
         
         # Manual Entry Helper for Screener

@@ -176,7 +176,7 @@ def main():
         with sub_col2:
             extension = st.selectbox("Ext", options=["None", ".NS", ".BO"], index=["None", ".NS", ".BO"].index(st.session_state['suffix_to_use']), key="suffix_select")
     
-    # Update session state
+    # Update session state from widgets
     st.session_state['symbol_to_analyze'] = symbol_input
     st.session_state['suffix_to_use'] = extension
 
@@ -211,24 +211,21 @@ def main():
 
     with tab3:
         st.markdown("### Momentum Stocks Screener")
-        st.info("Click on a symbol in the list below. Note: Auto-entry works by updating the input field above.")
+        st.info("Identify a symbol in the screener below, then use the helper to load it for analysis.")
         
         # Display Chartink Screener via iframe
-        # Using a general MOMENTUM stocks URL or common chartink embed approach
-        # Note: Chartink embed usually needs a specific scan ID. 
-        # For demonstration, we use a public momentum scan or the general site if not specific.
+        # embedding momentum stocks scan 168
         components.iframe("https://chartink.com/screener/momentum-stocks-168", height=600, scrolling=True)
         
         # Manual Entry Helper for Screener
         st.markdown("---")
         st.markdown("#### Screener Symbol Helper")
-        quick_sym = st.text_input("Found a symbol? Type it here to quick-load:", placeholder="e.g. RELIANCE")
+        quick_sym = st.text_input("Found a symbol? Type it here to quick-load:", placeholder="e.g. RELIANCE", key="quick_load_input")
         if st.button("Load Symbol"):
-            st.session_state['symbol_to_analyze'] = quick_sym.upper().strip()
-            # If it looks like an Indian stock and suffix is None, maybe default to .NS
-            if quick_sym and extension == "None":
-                 st.session_state['suffix_to_use'] = ".NS"
-            st.rerun()
+            if quick_sym:
+                st.session_state['symbol_to_analyze'] = quick_sym.upper().strip()
+                st.session_state['suffix_to_use'] = ".NS" # Default to NSE for Indian stocks
+                st.rerun()
 
     if run_btn:
         if symbol_input:
@@ -272,7 +269,7 @@ def main():
                         for _, r in sell_sig.iterrows(): st.write(f"🔴 Sell: {r['Date'].strftime('%m-%d')} @ {round(r['Close'], 2)}")
                 with sig_col2:
                     img_buffer = io.BytesIO()
-                    # Fix for returnfig
+                    # Creating a saveable version of the chart
                     fig_save, _ = mpf.plot(analyzed_data.tail(100).set_index(pd.to_datetime(analyzed_data.tail(100)['Date'])), type='candle', returnfig=True)
                     plt.savefig(img_buffer, format='png', dpi=100)
                     st.download_button("📥 Save", img_buffer.getvalue(), f"{full_symbol}.png", "image/png")

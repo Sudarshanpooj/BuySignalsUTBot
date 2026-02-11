@@ -160,9 +160,9 @@ def create_ema_chart(data, symbol):
 def main():
     # Initialize session state for symbol if not exists
     if 'symbol_to_analyze' not in st.session_state:
-        st.session_state['symbol_to_analyze'] = "AAPL"
+        st.session_state['symbol_to_analyze'] = "INFOBEAN"
     if 'suffix_to_use' not in st.session_state:
-        st.session_state['suffix_to_use'] = "None"
+        st.session_state['suffix_to_use'] = ".NS"
 
     st.markdown('<p class="title-font">📈 UT Bot Stock Analysis</p>', unsafe_allow_html=True)
     

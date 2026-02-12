@@ -14,12 +14,10 @@ import base64
 import streamlit.components.v1 as components
 
 # Set page configuration
-st.set_page_config(
-    page_title="UT Bot Stock Analysis",
-    page_icon="📈",
-    layout="wide",
-    initial_sidebar_state="collapsed"
-)
+st.set_page_config(page_title="UT Bot Stock Analysis",
+                   page_icon="📈",
+                   layout="wide",
+                   initial_sidebar_state="collapsed")
 
 # Custom CSS for compact UI and alignment
 st.markdown("""
@@ -61,13 +59,20 @@ st.markdown("""
         border: none;
     }
     </style>
-    """, unsafe_allow_html=True)
+    """,
+            unsafe_allow_html=True)
+
 
 @st.cache_data(ttl=600)
 def fetch_stock_data(symbol, start_date, end_date, retries=3, delay=5):
     for attempt in range(retries):
         try:
-            data = yf.download(symbol, start=start_date, end=end_date, interval='1d', auto_adjust=False, threads=True)
+            data = yf.download(symbol,
+                               start=start_date,
+                               end=end_date,
+                               interval='1d',
+                               auto_adjust=False,
+                               threads=True)
             if not data.empty:
                 data.reset_index(inplace=True)
                 if isinstance(data.columns, pd.MultiIndex):
@@ -78,7 +83,9 @@ def fetch_stock_data(symbol, start_date, end_date, retries=3, delay=5):
         except Exception as e:
             st.warning(f"Attempt {attempt+1} failed: {e}")
         time.sleep(delay)
-    raise Exception(f"Failed to fetch data for {symbol} after {retries} attempts")
+    raise Exception(
+        f"Failed to fetch data for {symbol} after {retries} attempts")
+
 
 def calculate_atr(data, atr_period):
     data['prev_close'] = data['Close'].shift(1)
@@ -90,33 +97,53 @@ def calculate_atr(data, atr_period):
     data.drop(['prev_close', 'tr1', 'tr2', 'tr3', 'TR'], axis=1, inplace=True)
     return atr
 
+
 def ut_bot(data, key_value=4, atr_period=21):
     data = data.copy()
     data['ATR'] = calculate_atr(data, atr_period)
     data['nLoss'] = key_value * data['ATR']
     data['xATRTrailingStop'] = np.nan
     for i in range(1, len(data)):
-        if data['Close'].iloc[i] > data['xATRTrailingStop'].iloc[i-1] and data['Close'].iloc[i-1] > data['xATRTrailingStop'].iloc[i-1]:
-            data.at[data.index[i], 'xATRTrailingStop'] = max(data['xATRTrailingStop'].iloc[i-1], data['Close'].iloc[i] - data['nLoss'].iloc[i])
-        elif data['Close'].iloc[i] < data['xATRTrailingStop'].iloc[i-1] and data['Close'].iloc[i-1] < data['xATRTrailingStop'].iloc[i-1]:
-            data.at[data.index[i], 'xATRTrailingStop'] = min(data['xATRTrailingStop'].iloc[i-1], data['Close'].iloc[i] + data['nLoss'].iloc[i])
-        elif data['Close'].iloc[i] > data['xATRTrailingStop'].iloc[i-1]:
-            data.at[data.index[i], 'xATRTrailingStop'] = data['Close'].iloc[i] - data['nLoss'].iloc[i]
+        if data['Close'].iloc[i] > data['xATRTrailingStop'].iloc[
+                i - 1] and data['Close'].iloc[
+                    i - 1] > data['xATRTrailingStop'].iloc[i - 1]:
+            data.at[data.index[i], 'xATRTrailingStop'] = max(
+                data['xATRTrailingStop'].iloc[i - 1],
+                data['Close'].iloc[i] - data['nLoss'].iloc[i])
+        elif data['Close'].iloc[i] < data['xATRTrailingStop'].iloc[
+                i - 1] and data['Close'].iloc[
+                    i - 1] < data['xATRTrailingStop'].iloc[i - 1]:
+            data.at[data.index[i], 'xATRTrailingStop'] = min(
+                data['xATRTrailingStop'].iloc[i - 1],
+                data['Close'].iloc[i] + data['nLoss'].iloc[i])
+        elif data['Close'].iloc[i] > data['xATRTrailingStop'].iloc[i - 1]:
+            data.at[data.index[i], 'xATRTrailingStop'] = data['Close'].iloc[
+                i] - data['nLoss'].iloc[i]
         else:
-            data.at[data.index[i], 'xATRTrailingStop'] = data['Close'].iloc[i] + data['nLoss'].iloc[i]
+            data.at[data.index[i], 'xATRTrailingStop'] = data['Close'].iloc[
+                i] + data['nLoss'].iloc[i]
     data['Position'] = 0
     for i in range(1, len(data)):
-        if data['Close'].iloc[i-1] < data['xATRTrailingStop'].iloc[i-1] and data['Close'].iloc[i] > data['xATRTrailingStop'].iloc[i-1]:
+        if data['Close'].iloc[i - 1] < data['xATRTrailingStop'].iloc[
+                i -
+                1] and data['Close'].iloc[i] > data['xATRTrailingStop'].iloc[
+                    i - 1]:
             data.at[data.index[i], 'Position'] = 1
-        elif data['Close'].iloc[i-1] > data['xATRTrailingStop'].iloc[i-1] and data['Close'].iloc[i] < data['xATRTrailingStop'].iloc[i-1]:
+        elif data['Close'].iloc[i - 1] > data['xATRTrailingStop'].iloc[
+                i -
+                1] and data['Close'].iloc[i] < data['xATRTrailingStop'].iloc[
+                    i - 1]:
             data.at[data.index[i], 'Position'] = -1
         else:
-            data.at[data.index[i], 'Position'] = data['Position'].iloc[i-1]
-    data['Buy'] = (data['Close'] > data['xATRTrailingStop']) & (data['Close'].shift(1) <= data['xATRTrailingStop'].shift(1))
-    data['Sell'] = (data['Close'] < data['xATRTrailingStop']) & (data['Close'].shift(1) >= data['xATRTrailingStop'].shift(1))
+            data.at[data.index[i], 'Position'] = data['Position'].iloc[i - 1]
+    data['Buy'] = (data['Close'] > data['xATRTrailingStop']) & (
+        data['Close'].shift(1) <= data['xATRTrailingStop'].shift(1))
+    data['Sell'] = (data['Close'] < data['xATRTrailingStop']) & (
+        data['Close'].shift(1) >= data['xATRTrailingStop'].shift(1))
     data['Buy_Signal'] = np.where(data['Buy'], data['Close'], np.nan)
     data['Sell_Signal'] = np.where(data['Sell'], data['Close'], np.nan)
     return data
+
 
 @st.cache_data
 def get_company_info(symbol):
@@ -130,53 +157,109 @@ def get_company_info(symbol):
     except Exception:
         return "N/A"
 
+
 def create_mplfinance_chart(data, symbol, key_value, atr_period):
     chart_data = data.copy()
     chart_data['Date'] = pd.to_datetime(chart_data['Date'])
     chart_data.set_index('Date', inplace=True)
-    ap0 = [mpf.make_addplot(chart_data['xATRTrailingStop'], color='black', width=0.65)]
-    ap0.append(mpf.make_addplot(chart_data['Buy_Signal'], type='scatter', markersize=80, marker='^', color='green'))
-    ap0.append(mpf.make_addplot(chart_data['Sell_Signal'], type='scatter', markersize=80, marker='v', color='red'))
+    ap0 = [
+        mpf.make_addplot(chart_data['xATRTrailingStop'],
+                         color='black',
+                         width=0.65)
+    ]
+    ap0.append(
+        mpf.make_addplot(chart_data['Buy_Signal'],
+                         type='scatter',
+                         markersize=80,
+                         marker='^',
+                         color='green'))
+    ap0.append(
+        mpf.make_addplot(chart_data['Sell_Signal'],
+                         type='scatter',
+                         markersize=80,
+                         marker='v',
+                         color='red'))
     current_price = round(chart_data["Close"].iloc[-1], 2)
     PE = get_company_info(symbol)
-    my_style = mpf.make_mpf_style(base_mpf_style='charles', rc={'font.size': 10, 'axes.titlesize': 12})
-    fig, axes = mpf.plot(chart_data, type='candle', style=my_style, addplot=ap0, 
-                        title=f'{symbol} @{current_price} | PE: {PE} | Key: {key_value} | ATR: {atr_period}',
-                        ylabel='Price', figsize=(12, 7), volume=True, returnfig=True, warn_too_much_data=10000)
+    my_style = mpf.make_mpf_style(base_mpf_style='charles',
+                                  rc={
+                                      'font.size': 10,
+                                      'axes.titlesize': 12
+                                  })
+    fig, axes = mpf.plot(
+        chart_data,
+        type='candle',
+        style=my_style,
+        addplot=ap0,
+        title=
+        f'{symbol[:-3]} @{current_price} | PE: {PE} | Key: {key_value} | ATR: {atr_period}',
+        ylabel='Price',
+        figsize=(12.5, 8),
+        volume=True,
+        returnfig=True,
+        warn_too_much_data=10000)
     return fig
+
 
 def create_ema_chart(data, symbol):
     chart_data = data.copy()
     chart_data['Date'] = pd.to_datetime(chart_data['Date'])
     chart_data.set_index('Date', inplace=True)
     chart_data['EMA50'] = chart_data['Close'].ewm(span=50, adjust=False).mean()
-    chart_data['EMA200'] = chart_data['Close'].ewm(span=200, adjust=False).mean()
-    ap_ema = [mpf.make_addplot(chart_data['EMA50'], color='blue', width=0.8), mpf.make_addplot(chart_data['EMA200'], color='red', width=0.8)]
-    my_style = mpf.make_mpf_style(base_mpf_style='charles', rc={'font.size': 10, 'axes.titlesize': 12})
-    fig, axes = mpf.plot(chart_data, type='candle', style=my_style, addplot=ap_ema, title=f'{symbol} (50 & 200 EMA)',
-                        ylabel='Price', figsize=(12, 7), volume=True, returnfig=True, warn_too_much_data=10000)
+    chart_data['EMA200'] = chart_data['Close'].ewm(span=200,
+                                                   adjust=False).mean()
+    ap_ema = [
+        mpf.make_addplot(chart_data['EMA50'], color='blue', width=0.8),
+        mpf.make_addplot(chart_data['EMA200'], color='red', width=0.8)
+    ]
+    my_style = mpf.make_mpf_style(base_mpf_style='charles',
+                                  rc={
+                                      'font.size': 10,
+                                      'axes.titlesize': 12
+                                  })
+    fig, axes = mpf.plot(chart_data,
+                         type='candle',
+                         style=my_style,
+                         addplot=ap_ema,
+                         title=f'{symbol[:-3]} (50 & 200 EMA)',
+                         ylabel='Price',
+                         figsize=(12, 7),
+                         volume=True,
+                         returnfig=True,
+                         warn_too_much_data=10000)
     return fig
+
 
 def main():
     # Initialize session state for symbol if not exists
     if 'symbol_to_analyze' not in st.session_state:
-        st.session_state['symbol_to_analyze'] = "INFOBEAN"
+        st.session_state['symbol_to_analyze'] = "PRECAM"
     if 'suffix_to_use' not in st.session_state:
         st.session_state['suffix_to_use'] = ".NS"
 
-    st.markdown('<p class="title-font">📈 UT Bot Stock Analysis</p>', unsafe_allow_html=True)
-    
+    st.markdown('<p class="title-font">📈 UT Bot Stock Analysis</p>',
+                unsafe_allow_html=True)
+
     # Top Filter Bar
-    filter_col1, filter_col2, filter_col3, filter_col4, filter_col5 = st.columns([2.5, 1, 1.5, 1.5, 1])
-    
+    filter_col1, filter_col2, filter_col3, filter_col4, filter_col5 = st.columns(
+        [2.5, 1, 1.5, 1.5, 1])
+
     with filter_col1:
         # Stock symbol input and suffix selector side-by-side
         sub_col1, sub_col2 = st.columns([2, 1])
         with sub_col1:
-            symbol_input = st.text_input("Sym", value=st.session_state['symbol_to_analyze'], placeholder="Symbol", key="symbol_text_input").upper().strip()
+            symbol_input = st.text_input(
+                "Sym",
+                value=st.session_state['symbol_to_analyze'],
+                placeholder="Symbol",
+                key="symbol_text_input").upper().strip()
         with sub_col2:
-            extension = st.selectbox("Ext", options=["None", ".NS", ".BO"], index=["None", ".NS", ".BO"].index(st.session_state['suffix_to_use']), key="suffix_select")
-    
+            extension = st.selectbox("Ext",
+                                     options=["None", ".NS", ".BO"],
+                                     index=["None", ".NS", ".BO"].index(
+                                         st.session_state['suffix_to_use']),
+                                     key="suffix_select")
+
     # Update session state from widgets
     st.session_state['symbol_to_analyze'] = symbol_input
     st.session_state['suffix_to_use'] = extension
@@ -190,13 +273,17 @@ def main():
         st.write("")
 
     with filter_col3:
-        start_date = st.date_input("Start", value=datetime(2024, 7, 1), max_value=datetime.now())
-    
+        start_date = st.date_input("Start",
+                                   value=datetime(2025, 2, 1),
+                                   max_value=datetime.now())
+
     with filter_col4:
-        end_date = st.date_input("End", value=datetime.now() + timedelta(days=1), max_value=datetime.now() + timedelta(days=1))
-    
+        end_date = st.date_input("End",
+                                 value=datetime.now() + timedelta(days=1),
+                                 max_value=datetime.now() + timedelta(days=1))
+
     with filter_col5:
-        st.write("") # vertical alignment
+        st.write("")  # vertical alignment
         run_btn = st.button("Analyze", type="primary")
 
     # Advanced Settings
@@ -207,55 +294,45 @@ def main():
         with adv_col2:
             atr_period = st.slider("ATR Period", 5, 50, 21)
 
-    # Tabs for main content
-    tab1, tab2, tab3 = st.tabs(["UT Bot", "EMA 50/200", "Momentum Stocks (Screener)"])
-
-    with tab3:
-        st.markdown("### Momentum Stocks Screener")
-        st.info("Chartink might block direct embedding due to security policies. Use the button below to open it in a new tab if it doesn't load.")
-        
-        st.link_button("🚀 Open Chartink Screener", "https://chartink.com/screener/momentum-stocks-168")
-        
-        # Display Chartink Screener via iframe
-        components.iframe("https://chartink.com/screener/momentum-stocks-168", height=600, scrolling=True)
-        
-        # Manual Entry Helper for Screener
-        st.markdown("---")
-        st.markdown("#### Screener Symbol Helper")
-        quick_sym = st.text_input("Found a symbol? Type it here to quick-load:", placeholder="e.g. RELIANCE", key="quick_load_input")
-        if st.button("Load Symbol"):
-            if quick_sym:
-                st.session_state['symbol_to_analyze'] = quick_sym.upper().strip()
-                st.session_state['suffix_to_use'] = ".NS" # Default to NSE for Indian stocks
-                st.rerun()
-
     if run_btn:
         if symbol_input:
             try:
                 with st.spinner("Loading..."):
-                    data = fetch_stock_data(full_symbol, start_date.strftime('%Y-%m-%d'), end_date.strftime('%Y-%m-%d'))
+                    data = fetch_stock_data(full_symbol,
+                                            start_date.strftime('%Y-%m-%d'),
+                                            end_date.strftime('%Y-%m-%d'))
                     if data.empty:
                         st.error(f"No data for: {full_symbol}")
                         return
                     analyzed_data = ut_bot(data, key_value, atr_period)
-                
+
                 # Metrics Row
                 current_price = round(analyzed_data["Close"].iloc[-1], 2)
-                price_change = round(analyzed_data["Close"].iloc[-1] - analyzed_data["Close"].iloc[-2], 2)
-                price_change_pct = round((price_change / analyzed_data["Close"].iloc[-2]) * 100, 2)
+                price_change = round(
+                    analyzed_data["Close"].iloc[-1] -
+                    analyzed_data["Close"].iloc[-2], 2)
+                price_change_pct = round(
+                    (price_change / analyzed_data["Close"].iloc[-2]) * 100, 2)
                 PE = get_company_info(full_symbol)
                 latest_position = analyzed_data["Position"].iloc[-1]
                 position_text = "Long" if latest_position == 1 else "Short" if latest_position == -1 else "Neutral"
-                trailing_stop = round(analyzed_data["xATRTrailingStop"].iloc[-1], 2)
+                trailing_stop = round(
+                    analyzed_data["xATRTrailingStop"].iloc[-1], 2)
 
                 m_col1, m_col2, m_col3, m_col4 = st.columns(4)
-                m_col1.metric("Price", f"₹{current_price}", f"{price_change} ({price_change_pct}%)")
+                m_col1.metric("Price", f"₹{current_price}",
+                              f"{price_change} ({price_change_pct}%)")
                 m_col2.metric("PE", PE)
                 m_col3.metric("Pos", position_text)
                 m_col4.metric("Stop", f"₹{trailing_stop}")
 
+                # Tabs for main content
+                tab1, tab2 = st.tabs(["UT Bot", "EMA 50/200"])
+
                 with tab1:
-                    st.pyplot(create_mplfinance_chart(analyzed_data, full_symbol, key_value, atr_period))
+                    st.pyplot(
+                        create_mplfinance_chart(analyzed_data, full_symbol,
+                                                key_value, atr_period))
                 with tab2:
                     st.pyplot(create_ema_chart(analyzed_data, full_symbol))
 
@@ -266,20 +343,30 @@ def main():
                     buy_sig = recent_data[recent_data['Buy'] == True]
                     sell_sig = recent_data[recent_data['Sell'] == True]
                     if not buy_sig.empty:
-                        for _, r in buy_sig.iterrows(): st.write(f"🟢 Buy: {r['Date'].strftime('%m-%d')} @ {round(r['Close'], 2)}")
+                        for _, r in buy_sig.iterrows():
+                            st.write(
+                                f"🟢 Buy: {r['Date'].strftime('%m-%d')} @ {round(r['Close'], 2)}"
+                            )
                     if not sell_sig.empty:
-                        for _, r in sell_sig.iterrows(): st.write(f"🔴 Sell: {r['Date'].strftime('%m-%d')} @ {round(r['Close'], 2)}")
+                        for _, r in sell_sig.iterrows():
+                            st.write(
+                                f"🔴 Sell: {r['Date'].strftime('%m-%d')} @ {round(r['Close'], 2)}"
+                            )
                 with sig_col2:
                     img_buffer = io.BytesIO()
                     # Creating a saveable version of the chart
-                    fig_save, _ = mpf.plot(analyzed_data.tail(100).set_index(pd.to_datetime(analyzed_data.tail(100)['Date'])), type='candle', returnfig=True)
-                    plt.savefig(img_buffer, format='png', dpi=100)
-                    st.download_button("📥 Save", img_buffer.getvalue(), f"{full_symbol}.png", "image/png")
+                    # fig_save, _ = mpf.plot(analyzed_data.tail(100).set_index(pd.to_datetime(analyzed_data.tail(100)['Date'])), type='candle', returnfig=True)
+                    # plt.savefig(img_buffer, format='png', dpi=100)
+                    # st.download_button("📥 Save", img_buffer.getvalue(), f"{full_symbol}.png", "image/png")
 
             except Exception as e:
                 st.error(f"Error: {e}")
         else:
             st.warning("Enter symbol.")
 
+
 if __name__ == "__main__":
     main()
+
+st.link_button("🚀 Open Chartink Screener",
+               "https://chartink.com/screener/multi-year-breakout")

@@ -1,0 +1,236 @@
+import streamlit as st
+import pandas as pd
+import requests
+from bs4 import BeautifulSoup as bs
+from datetime import date
+import time
+
+st.set_page_config(
+    page_title="Stock Screener Pro",
+    page_icon="📊",
+    layout="wide",
+    initial_sidebar_state="expanded"
+)
+
+@st.cache_data(ttl=300)
+def fetch_stock_data():
+    """Fetch stock data from Chartink with caching for 5 minutes"""
+    base_url = "https://chartink.com/screener"
+    process_url = "https://chartink.com/screener/process"
+
+    condition = {
+        "scan_clause":
+        "( {cash} ( monthly macd line( 26,12,9 ) > 0 and monthly rsi( 14 ) > 69 "
+        "and latest close > 20 and latest volume > 50000 and market cap > 250 "
+        "and( {cash} ( monthly macd line( 5,8,3 ) > 1 month ago max( 35 , monthly macd line( 5,8,3 ) ) "
+        "or monthly macd line( 13,21,8 ) > 1 month ago max( 35 , monthly macd line( 13,21,8 ) ) "
+        "or monthly macd line( 26,12,9 ) > 1 month ago max( 35 , monthly macd line( 26,12,9 ) ) ) ) ) )"
+    }
+
+    try:
+        with requests.session() as s:
+            r_data = s.get(base_url, timeout=10)
+            soup = bs(r_data.text, "html.parser")
+            meta = soup.find("meta", {"name": "csrf-token"})
+
+            if meta is None:
+                return pd.DataFrame()
+
+            csrf_token = meta["content"]
+            headers = {
+                "x-csrf-token": csrf_token,
+                "referer": base_url,
+                "user-agent": "Mozilla/5.0"
+            }
+
+            response = s.post(process_url, headers=headers, data=condition, timeout=15)
+
+            if response.status_code == 200:
+                data = response.json()
+                if "data" in data and data["data"]:
+                    return pd.DataFrame(data["data"])
+            
+            return pd.DataFrame()
+
+    except Exception:
+        return pd.DataFrame()
+
+
+def get_current_date():
+    return date.today().strftime("%B %d, %Y")
+
+
+st.markdown("""
+    <style>
+    .main {
+        background-color: #f8f9fa;
+    }
+    .stMetric {
+        background-color: white;
+        padding: 15px;
+        border-radius: 10px;
+        box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+    }
+    h1 {
+        color: #1f77b4;
+        font-weight: 700;
+    }
+    .stDataFrame {
+        border-radius: 10px;
+    }
+    </style>
+    """, unsafe_allow_html=True)
+
+st.title("📊 Stock Screener Pro")
+
+col1, col2 = st.columns([3, 1])
+with col1:
+    st.markdown(f"**📅 {get_current_date()}**")
+with col2:
+    if st.button("🔄 Refresh", use_container_width=True):
+        st.cache_data.clear()
+        st.rerun()
+
+st.sidebar.title("⚙️ Filters")
+min_change = st.sidebar.slider(
+    "Minimum Change (%)", 
+    min_value=0.0, 
+    max_value=10.0, 
+    value=0.9, 
+    step=0.1,
+    help="Filter stocks by minimum percentage change"
+)
+
+show_count = st.sidebar.number_input(
+    "Show Top N Stocks",
+    min_value=5,
+    max_value=100,
+    value=20,
+    step=5,
+    help="Number of stocks to display"
+)
+
+st.sidebar.markdown("---")
+st.sidebar.markdown("### 📈 About")
+st.sidebar.info(
+    "This screener uses MACD and RSI indicators to find "
+    "high-momentum stocks with strong technical signals."
+)
+
+with st.spinner("🔍 Scanning stocks..."):
+    stock_data = fetch_stock_data()
+
+if not stock_data.empty:
+    try:
+        required_cols = ['nsecode', 'per_chg', 'close']
+        if all(col in stock_data.columns for col in required_cols):
+            
+            filtered_stocks = stock_data[stock_data['per_chg'] >= min_change][required_cols].copy()
+            
+            if not filtered_stocks.empty:
+                filtered_stocks = filtered_stocks.sort_values('per_chg', ascending=False).head(show_count)
+                
+                st.success(f"✅ Found {len(filtered_stocks)} stocks matching your criteria")
+                
+                col1, col2, col3, col4 = st.columns(4)
+                
+                with col1:
+                    st.metric(
+                        "📊 Total Stocks",
+                        len(filtered_stocks),
+                        delta=None
+                    )
+                
+                with col2:
+                    avg_change = filtered_stocks['per_chg'].mean()
+                    st.metric(
+                        "📈 Avg Change",
+                        f"{avg_change:.2f}%",
+                        delta=f"+{avg_change:.2f}%"
+                    )
+                
+                with col3:
+                    max_change = filtered_stocks['per_chg'].max()
+                    st.metric(
+                        "🚀 Top Gainer",
+                        f"{max_change:.2f}%",
+                        delta=f"+{max_change:.2f}%"
+                    )
+                
+                with col4:
+                    min_price = filtered_stocks['close'].min()
+                    max_price = filtered_stocks['close'].max()
+                    st.metric(
+                        "💰 Price Range",
+                        f"₹{min_price:.0f} - ₹{max_price:.0f}",
+                        delta=None
+                    )
+                
+                st.markdown("---")
+                
+                display_df = filtered_stocks.copy()
+                display_df.columns = ['Stock Code', 'Change (%)', 'Close Price (₹)']
+                display_df['Change (%)'] = display_df['Change (%)'].round(2)
+                display_df['Close Price (₹)'] = display_df['Close Price (₹)'].round(2)
+                display_df.insert(0, 'Rank', range(1, len(display_df) + 1))
+                
+                def color_change(val):
+                    if val > 5:
+                        color = '#28a745'
+                    elif val > 3:
+                        color = '#17a2b8'
+                    else:
+                        color = '#6c757d'
+                    return f'color: {color}; font-weight: bold'
+                
+                styled_df = display_df.style.applymap(
+                    color_change, 
+                    subset=['Change (%)']
+                ).format({
+                    'Change (%)': '{:.2f}%',
+                    'Close Price (₹)': '₹{:.2f}'
+                })
+                
+                st.dataframe(
+                    styled_df,
+                    use_container_width=True,
+                    hide_index=True,
+                    height=400
+                )
+                
+                st.markdown("---")
+                
+                col1, col2 = st.columns([1, 4])
+                
+                with col1:
+                    csv = filtered_stocks.to_csv(index=False)
+                    st.download_button(
+                        label="📥 Download CSV",
+                        data=csv,
+                        file_name=f"stock_screener_{date.today()}.csv",
+                        mime="text/csv",
+                        use_container_width=True
+                    )
+                
+                with col2:
+                    st.caption("💡 Data refreshes every 5 minutes. Click 'Refresh' for latest data.")
+                
+            else:
+                st.warning(f"⚠️ No stocks found with change >= {min_change}%. Try lowering the filter.")
+        else:
+            st.error("❌ Data format error. Please refresh and try again.")
+    
+    except Exception as e:
+        st.error(f"❌ Error processing data: {str(e)}")
+        if st.checkbox("Show debug info"):
+            st.write("Available columns:", list(stock_data.columns))
+else:
+    st.error("❌ Unable to fetch stock data. Please check your connection and refresh.")
+
+st.markdown("---")
+st.markdown(
+    "<div style='text-align: center; color: #6c757d;'>"
+    "📊 Data from Chartink.com | Built with Streamlit"
+    "</div>",
+    unsafe_allow_html=True
+)

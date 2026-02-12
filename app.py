@@ -294,6 +294,11 @@ def main():
         with adv_col2:
             atr_period = st.slider("ATR Period", 5, 50, 21)
 
+    
+    # Tabs for main content
+    tab1, tab2 = st.tabs(["UT Bot", "EMA 50/200"])
+
+
     if run_btn:
         if symbol_input:
             try:
@@ -326,8 +331,6 @@ def main():
                 m_col3.metric("Pos", position_text)
                 m_col4.metric("Stop", f"₹{trailing_stop}")
 
-                # Tabs for main content
-                tab1, tab2 = st.tabs(["UT Bot", "EMA 50/200"])
 
                 with tab1:
                     st.pyplot(

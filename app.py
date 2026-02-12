@@ -6,12 +6,15 @@ import numpy as np
 if not hasattr(np, "NaN"):
     np.NaN = np.nan
 import mplfinance as mpf
-from datetime import datetime, timedelta
+from bs4 import BeautifulSoup as bs
+from datetime import date, datetime, timedelta
 import time
 import requests
 import io
 import base64
 import streamlit.components.v1 as components
+
+# ... (rest of imports)
 
 # Set page configuration
 st.set_page_config(page_title="UT Bot Stock Analysis",
@@ -61,6 +64,186 @@ st.markdown("""
     </style>
     """,
             unsafe_allow_html=True)
+
+
+@st.cache_data(ttl=300)
+def fetch_screener_data():
+    """Fetch stock data from Chartink with caching for 5 minutes"""
+    base_url = "https://chartink.com/screener"
+    process_url = "https://chartink.com/screener/process"
+
+    condition = {
+        "scan_clause":
+        "( {cash} ( monthly macd line( 26,12,9 ) > 0 and monthly rsi( 14 ) > 69 "
+        "and latest close > 20 and latest volume > 50000 and market cap > 250 "
+        "and( {cash} ( monthly macd line( 5,8,3 ) > 1 month ago max( 35 , monthly macd line( 5,8,3 ) ) "
+        "or monthly macd line( 13,21,8 ) > 1 month ago max( 35 , monthly macd line( 13,21,8 ) ) "
+        "or monthly macd line( 26,12,9 ) > 1 month ago max( 35 , monthly macd line( 26,12,9 ) ) ) ) ) )"
+    }
+
+    try:
+        with requests.session() as s:
+            r_data = s.get(base_url, timeout=10)
+            soup = bs(r_data.text, "html.parser")
+            meta = soup.find("meta", {"name": "csrf-token"})
+
+            if meta is None:
+                return pd.DataFrame()
+
+            csrf_token = meta["content"]
+            headers = {
+                "x-csrf-token": csrf_token,
+                "referer": base_url,
+                "user-agent": "Mozilla/5.0"
+            }
+
+            response = s.post(process_url, headers=headers, data=condition, timeout=15)
+
+            if response.status_code == 200:
+                data = response.json()
+                if "data" in data and data["data"]:
+                    return pd.DataFrame(data["data"])
+            
+            return pd.DataFrame()
+
+    except Exception:
+        return pd.DataFrame()
+
+
+def render_screener_tab():
+    st.sidebar.title("⚙️ Screener Filters")
+    min_change = st.sidebar.slider(
+        "Minimum Change (%)", 
+        min_value=0.0, 
+        max_value=10.0, 
+        value=0.9, 
+        step=0.1,
+        help="Filter stocks by minimum percentage change"
+    )
+
+    show_count = st.sidebar.number_input(
+        "Show Top N Stocks",
+        min_value=5,
+        max_value=100,
+        value=20,
+        step=5,
+        help="Number of stocks to display"
+    )
+
+    st.sidebar.markdown("---")
+    st.sidebar.markdown("### 📈 About Screener")
+    st.sidebar.info(
+        "This screener uses MACD and RSI indicators to find "
+        "high-momentum stocks with strong technical signals."
+    )
+
+    with st.spinner("🔍 Scanning stocks..."):
+        stock_data = fetch_screener_data()
+
+    if not stock_data.empty:
+        try:
+            required_cols = ['nsecode', 'per_chg', 'close']
+            if all(col in stock_data.columns for col in required_cols):
+                
+                filtered_stocks = stock_data[stock_data['per_chg'] >= min_change][required_cols].copy()
+                
+                if not filtered_stocks.empty:
+                    filtered_stocks = filtered_stocks.sort_values('per_chg', ascending=False).head(show_count)
+                    
+                    st.success(f"✅ Found {len(filtered_stocks)} stocks matching your criteria")
+                    
+                    col1, col2, col3, col4 = st.columns(4)
+                    
+                    with col1:
+                        st.metric(
+                            "📊 Total Stocks",
+                            len(filtered_stocks),
+                            delta=None
+                        )
+                    
+                    with col2:
+                        avg_change = filtered_stocks['per_chg'].mean()
+                        st.metric(
+                            "📈 Avg Change",
+                            f"{avg_change:.2f}%",
+                            delta=f"+{avg_change:.2f}%"
+                        )
+                    
+                    with col3:
+                        max_change = filtered_stocks['per_chg'].max()
+                        st.metric(
+                            "🚀 Top Gainer",
+                            f"{max_change:.2f}%",
+                            delta=f"+{max_change:.2f}%"
+                        )
+                    
+                    with col4:
+                        min_price = filtered_stocks['close'].min()
+                        max_price = filtered_stocks['close'].max()
+                        st.metric(
+                            "💰 Price Range",
+                            f"₹{min_price:.0f} - ₹{max_price:.0f}",
+                            delta=None
+                        )
+                    
+                    st.markdown("---")
+                    
+                    display_df = filtered_stocks.copy()
+                    display_df.columns = ['Stock Code', 'Change (%)', 'Close Price (₹)']
+                    display_df['Change (%)'] = display_df['Change (%)'].round(2)
+                    display_df['Close Price (₹)'] = display_df['Close Price (₹)'].round(2)
+                    display_df.insert(0, 'Rank', range(1, len(display_df) + 1))
+                    
+                    def color_change(val):
+                        if val > 5:
+                            color = '#28a745'
+                        elif val > 3:
+                            color = '#17a2b8'
+                        else:
+                            color = '#6c757d'
+                        return f'color: {color}; font-weight: bold'
+                    
+                    styled_df = display_df.style.map(
+                        color_change, 
+                        subset=['Change (%)']
+                    ).format({
+                        'Change (%)': '{:.2f}%',
+                        'Close Price (₹)': '₹{:.2f}'
+                    })
+                    
+                    st.dataframe(
+                        styled_df,
+                        use_container_width=True,
+                        hide_index=True,
+                        height=400
+                    )
+                    
+                    st.markdown("---")
+                    
+                    col1, col2 = st.columns([1, 4])
+                    
+                    with col1:
+                        csv = filtered_stocks.to_csv(index=False)
+                        st.download_button(
+                            label="📥 Download CSV",
+                            data=csv,
+                            file_name=f"stock_screener_{date.today()}.csv",
+                            mime="text/csv",
+                            use_container_width=True
+                        )
+                    
+                    with col2:
+                        st.caption("💡 Data refreshes every 5 minutes.")
+                    
+                else:
+                    st.warning(f"⚠️ No stocks found with change >= {min_change}%. Try lowering the filter.")
+            else:
+                st.error("❌ Data format error. Please refresh and try again.")
+        
+        except Exception as e:
+            st.error(f"❌ Error processing data: {str(e)}")
+    else:
+        st.error("❌ Unable to fetch stock data. Please check your connection.")
 
 
 @st.cache_data(ttl=600)
@@ -237,135 +420,136 @@ def main():
     if 'suffix_to_use' not in st.session_state:
         st.session_state['suffix_to_use'] = ".NS"
 
-    st.markdown('<p class="title-font">📈 UT Bot Stock Analysis</p>',
+    st.markdown('<p class="title-font">📈 UT Bot Stock Analysis & Screener</p>',
                 unsafe_allow_html=True)
 
-    # Top Filter Bar
-    filter_col1, filter_col2, filter_col3, filter_col4, filter_col5 = st.columns(
-        [2.5, 1, 1.5, 1.5, 1])
+    # Main Tabs for the Application
+    main_tab1, main_tab2 = st.tabs(["Stock Analysis", "Momentum Screener"])
 
-    with filter_col1:
-        # Stock symbol input and suffix selector side-by-side
-        sub_col1, sub_col2 = st.columns([2, 1])
-        with sub_col1:
-            symbol_input = st.text_input(
-                "Sym",
-                value=st.session_state['symbol_to_analyze'],
-                placeholder="Symbol",
-                key="symbol_text_input").upper().strip()
-        with sub_col2:
-            extension = st.selectbox("Ext",
-                                     options=["None", ".NS", ".BO"],
-                                     index=["None", ".NS", ".BO"].index(
-                                         st.session_state['suffix_to_use']),
-                                     key="suffix_select")
+    with main_tab1:
+        # Top Filter Bar
+        filter_col1, filter_col2, filter_col3, filter_col4, filter_col5 = st.columns(
+            [2.5, 1, 1.5, 1.5, 1])
 
-    # Update session state from widgets
-    st.session_state['symbol_to_analyze'] = symbol_input
-    st.session_state['suffix_to_use'] = extension
+        with filter_col1:
+            # Stock symbol input and suffix selector side-by-side
+            sub_col1, sub_col2 = st.columns([2, 1])
+            with sub_col1:
+                symbol_input = st.text_input(
+                    "Sym",
+                    value=st.session_state['symbol_to_analyze'],
+                    placeholder="Symbol",
+                    key="symbol_text_input").upper().strip()
+            with sub_col2:
+                extension = st.selectbox("Ext",
+                                         options=["None", ".NS", ".BO"],
+                                         index=["None", ".NS", ".BO"].index(
+                                             st.session_state['suffix_to_use']),
+                                         key="suffix_select")
 
-    full_symbol = symbol_input
-    if extension != "None" and not symbol_input.endswith(extension):
-        full_symbol = f"{symbol_input}{extension}"
+        # Update session state from widgets
+        st.session_state['symbol_to_analyze'] = symbol_input
+        st.session_state['suffix_to_use'] = extension
 
-    with filter_col2:
-        st.write("")
-        st.write("")
+        full_symbol = symbol_input
+        if extension != "None" and not symbol_input.endswith(extension):
+            full_symbol = f"{symbol_input}{extension}"
 
-    with filter_col3:
-        start_date = st.date_input("Start",
-                                   value=datetime(2025, 2, 1),
-                                   max_value=datetime.now())
+        with filter_col2:
+            st.write("")
+            st.write("")
 
-    with filter_col4:
-        end_date = st.date_input("End",
-                                 value=datetime.now() + timedelta(days=1),
-                                 max_value=datetime.now() + timedelta(days=1))
+        with filter_col3:
+            start_date = st.date_input("Start",
+                                       value=datetime(2025, 2, 1),
+                                       max_value=datetime.now())
 
-    with filter_col5:
-        st.write("")  # vertical alignment
-        run_btn = st.button("Analyze", type="primary")
+        with filter_col4:
+            end_date = st.date_input("End",
+                                     value=datetime.now() + timedelta(days=1),
+                                     max_value=datetime.now() + timedelta(days=1))
 
-    # Advanced Settings
-    with st.expander("Advanced Settings"):
-        adv_col1, adv_col2 = st.columns(2)
-        with adv_col1:
-            key_value = st.slider("Key Value", 1.0, 10.0, 4.0, 0.5)
-        with adv_col2:
-            atr_period = st.slider("ATR Period", 5, 50, 21)
+        with filter_col5:
+            st.write("")  # vertical alignment
+            run_btn = st.button("Analyze", type="primary")
 
-    
-    # Tabs for main content
-    tab1, tab2 = st.tabs(["UT Bot", "EMA 50/200"])
+        # Advanced Settings
+        with st.expander("Advanced Settings"):
+            adv_col1, adv_col2 = st.columns(2)
+            with adv_col1:
+                key_value = st.slider("Key Value", 1.0, 10.0, 4.0, 0.5)
+            with adv_col2:
+                atr_period = st.slider("ATR Period", 5, 50, 21)
 
+        if run_btn:
+            if symbol_input:
+                try:
+                    with st.spinner("Loading..."):
+                        data = fetch_stock_data(full_symbol,
+                                                start_date.strftime('%Y-%m-%d'),
+                                                end_date.strftime('%Y-%m-%d'))
+                        if data.empty:
+                            st.error(f"No data for: {full_symbol}")
+                            return
+                        analyzed_data = ut_bot(data, key_value, atr_period)
 
-    if run_btn:
-        if symbol_input:
-            try:
-                with st.spinner("Loading..."):
-                    data = fetch_stock_data(full_symbol,
-                                            start_date.strftime('%Y-%m-%d'),
-                                            end_date.strftime('%Y-%m-%d'))
-                    if data.empty:
-                        st.error(f"No data for: {full_symbol}")
-                        return
-                    analyzed_data = ut_bot(data, key_value, atr_period)
+                    # Metrics Row
+                    current_price = round(analyzed_data["Close"].iloc[-1], 2)
+                    price_change = round(
+                        analyzed_data["Close"].iloc[-1] -
+                        analyzed_data["Close"].iloc[-2], 2)
+                    price_change_pct = round(
+                        (price_change / analyzed_data["Close"].iloc[-2]) * 100, 2)
+                    PE = get_company_info(full_symbol)
+                    latest_position = analyzed_data["Position"].iloc[-1]
+                    position_text = "Long" if latest_position == 1 else "Short" if latest_position == -1 else "Neutral"
+                    trailing_stop = round(
+                        analyzed_data["xATRTrailingStop"].iloc[-1], 2)
 
-                # Metrics Row
-                current_price = round(analyzed_data["Close"].iloc[-1], 2)
-                price_change = round(
-                    analyzed_data["Close"].iloc[-1] -
-                    analyzed_data["Close"].iloc[-2], 2)
-                price_change_pct = round(
-                    (price_change / analyzed_data["Close"].iloc[-2]) * 100, 2)
-                PE = get_company_info(full_symbol)
-                latest_position = analyzed_data["Position"].iloc[-1]
-                position_text = "Long" if latest_position == 1 else "Short" if latest_position == -1 else "Neutral"
-                trailing_stop = round(
-                    analyzed_data["xATRTrailingStop"].iloc[-1], 2)
+                    m_col1, m_col2, m_col3, m_col4 = st.columns(4)
+                    m_col1.metric("Price", f"₹{current_price}",
+                                  f"{price_change} ({price_change_pct}%)")
+                    m_col2.metric("PE", PE)
+                    m_col3.metric("Pos", position_text)
+                    m_col4.metric("Stop", f"₹{trailing_stop}")
 
-                m_col1, m_col2, m_col3, m_col4 = st.columns(4)
-                m_col1.metric("Price", f"₹{current_price}",
-                              f"{price_change} ({price_change_pct}%)")
-                m_col2.metric("PE", PE)
-                m_col3.metric("Pos", position_text)
-                m_col4.metric("Stop", f"₹{trailing_stop}")
+                    # Tabs for analysis content
+                    tab1, tab2 = st.tabs(["UT Bot", "EMA 50/200"])
 
+                    with tab1:
+                        st.pyplot(
+                            create_mplfinance_chart(analyzed_data, full_symbol,
+                                                    key_value, atr_period))
+                    with tab2:
+                        st.pyplot(create_ema_chart(analyzed_data, full_symbol))
 
-                with tab1:
-                    st.pyplot(
-                        create_mplfinance_chart(analyzed_data, full_symbol,
-                                                key_value, atr_period))
-                with tab2:
-                    st.pyplot(create_ema_chart(analyzed_data, full_symbol))
+                    # Export & Signals
+                    sig_col1, sig_col2 = st.columns([2, 1])
+                    with sig_col1:
+                        recent_data = analyzed_data.tail(5)
+                        buy_sig = recent_data[recent_data['Buy'] == True]
+                        sell_sig = recent_data[recent_data['Sell'] == True]
+                        if not buy_sig.empty:
+                            for _, r in buy_sig.iterrows():
+                                st.write(
+                                    f"🟢 Buy: {r['Date'].strftime('%m-%d')} @ {round(r['Close'], 2)}"
+                                )
+                        if not sell_sig.empty:
+                            for _, r in sell_sig.iterrows():
+                                st.write(
+                                    f"🔴 Sell: {r['Date'].strftime('%m-%d')} @ {round(r['Close'], 2)}"
+                                )
+                    with sig_col2:
+                        pass
 
-                # Export & Signals
-                sig_col1, sig_col2 = st.columns([2, 1])
-                with sig_col1:
-                    recent_data = analyzed_data.tail(5)
-                    buy_sig = recent_data[recent_data['Buy'] == True]
-                    sell_sig = recent_data[recent_data['Sell'] == True]
-                    if not buy_sig.empty:
-                        for _, r in buy_sig.iterrows():
-                            st.write(
-                                f"🟢 Buy: {r['Date'].strftime('%m-%d')} @ {round(r['Close'], 2)}"
-                            )
-                    if not sell_sig.empty:
-                        for _, r in sell_sig.iterrows():
-                            st.write(
-                                f"🔴 Sell: {r['Date'].strftime('%m-%d')} @ {round(r['Close'], 2)}"
-                            )
-                with sig_col2:
-                    img_buffer = io.BytesIO()
-                    # Creating a saveable version of the chart
-                    # fig_save, _ = mpf.plot(analyzed_data.tail(100).set_index(pd.to_datetime(analyzed_data.tail(100)['Date'])), type='candle', returnfig=True)
-                    # plt.savefig(img_buffer, format='png', dpi=100)
-                    # st.download_button("📥 Save", img_buffer.getvalue(), f"{full_symbol}.png", "image/png")
+                except Exception as e:
+                    st.error(f"Error: {e}")
+            else:
+                st.warning("Enter symbol.")
 
-            except Exception as e:
-                st.error(f"Error: {e}")
-        else:
-            st.warning("Enter symbol.")
+    with main_tab2:
+        render_screener_tab()
+
 
 
 if __name__ == "__main__":

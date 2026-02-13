@@ -13,6 +13,8 @@ import requests
 import io
 import base64
 import streamlit.components.v1 as components
+import psycopg2
+import os
 
 # ... (rest of imports)
 
@@ -66,6 +68,72 @@ st.markdown("""
             unsafe_allow_html=True)
 
 
+@st.cache_resource
+def get_db_connection():
+    return psycopg2.connect(os.environ.get("DATABASE_URL"))
+
+
+def save_stock_history(symbol, signal, conn):
+    """
+    Insert or update stock history record.
+
+    Features:
+    - Stores latest signal (BUY/SELL)
+    - Prevents duplicate symbols (updates instead)
+    - Keeps only latest 50 entries
+    - Ensures index exists for performance
+    """
+
+    try:
+        with conn.cursor() as cur:
+
+            # 1️⃣ Ensure table exists
+            cur.execute("""
+                CREATE TABLE IF NOT EXISTS StockHistory (
+                    symbol TEXT PRIMARY KEY,
+                    latest_signal TEXT,
+                    date_checked TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                );
+            """)
+
+            # 2️⃣ Ensure index exists (for fast ordering/cleanup)
+            cur.execute("""
+                CREATE INDEX IF NOT EXISTS idx_date_checked
+                ON StockHistory(date_checked DESC);
+            """)
+
+            # 3️⃣ Insert or Update (UPSERT)
+            cur.execute("""
+                INSERT INTO StockHistory (symbol, latest_signal, date_checked)
+                VALUES (%s, %s, NOW())
+                ON CONFLICT (symbol)
+                DO UPDATE SET
+                    latest_signal = EXCLUDED.latest_signal,
+                    date_checked = EXCLUDED.date_checked;
+            """, (symbol.upper(), signal.upper()))
+
+            # 4️⃣ Keep only latest 50 records
+            cur.execute("""
+                DELETE FROM StockHistory
+                WHERE symbol NOT IN (
+                    SELECT symbol FROM StockHistory
+                    ORDER BY date_checked DESC
+                    LIMIT 50
+                );
+            """)
+
+        conn.commit()
+
+    except Exception as e:
+        conn.rollback()
+        print("Database Error:", e)
+
+
+get_stock_history = lambda conn: (lambda c: (c.execute(
+    "SELECT symbol, latest_signal, date_checked FROM StockHistory ORDER BY date_checked DESC;"
+), c.fetchall())[1])(conn.cursor())
+
+
 @st.cache_data(ttl=300)
 def fetch_screener_data():
     """Fetch stock data from Chartink with caching for 5 minutes"""
@@ -97,13 +165,16 @@ def fetch_screener_data():
                 "user-agent": "Mozilla/5.0"
             }
 
-            response = s.post(process_url, headers=headers, data=condition, timeout=15)
+            response = s.post(process_url,
+                              headers=headers,
+                              data=condition,
+                              timeout=15)
 
             if response.status_code == 200:
                 data = response.json()
                 if "data" in data and data["data"]:
                     return pd.DataFrame(data["data"])
-            
+
             return pd.DataFrame()
 
     except Exception:
@@ -113,115 +184,107 @@ def fetch_screener_data():
 def render_screener_tab():
     st.sidebar.title("⚙️ Screener Filters")
     min_change = st.sidebar.slider(
-        "Minimum Change (%)", 
-        min_value=0.0, 
-        max_value=10.0, 
-        value=0.9, 
+        "Minimum Change (%)",
+        min_value=0.0,
+        max_value=10.0,
+        value=0.9,
         step=0.1,
-        help="Filter stocks by minimum percentage change"
-    )
+        help="Filter stocks by minimum percentage change")
 
-    show_count = st.sidebar.number_input(
-        "Show Top N Stocks",
-        min_value=5,
-        max_value=100,
-        value=20,
-        step=5,
-        help="Number of stocks to display"
-    )
+    show_count = st.sidebar.number_input("Show Top N Stocks",
+                                         min_value=5,
+                                         max_value=100,
+                                         value=30,
+                                         step=5,
+                                         help="Number of stocks to display")
 
     st.sidebar.markdown("---")
     st.sidebar.markdown("### 📈 About Screener")
-    st.sidebar.info(
-        "This screener uses MACD and RSI indicators to find "
-        "high-momentum stocks with strong technical signals."
-    )
+    st.sidebar.info("Find stocks showing strong long-term momentum and liquidity. It "                        "selects shares with high monthly RSI, positive MACD, sufficient"                        " price, volume, and market value. It also checks if recent MACD "                       " values are breaking above their highest level from the past 35 "                       "months, signaling potential bullish strength.")
 
-    with st.spinner("🔍 Scanning stocks..."):
+    with st.spinner("🔍Scanning stocks..."):
         stock_data = fetch_screener_data()
 
     if not stock_data.empty:
         try:
             required_cols = ['nsecode', 'per_chg', 'close']
             if all(col in stock_data.columns for col in required_cols):
-                
-                filtered_stocks = stock_data[stock_data['per_chg'] >= min_change][required_cols].copy()
-                
+
+                filtered_stocks = stock_data[stock_data['per_chg'] >=
+                                             min_change][required_cols].copy()
+
                 if not filtered_stocks.empty:
-                    filtered_stocks = filtered_stocks.sort_values('per_chg', ascending=False).head(show_count)
-                    
-                    st.success(f"✅ Found {len(filtered_stocks)} stocks matching your criteria")
-                    
+                    filtered_stocks = filtered_stocks.sort_values(
+                        'per_chg', ascending=False).head(show_count)
+
+                    st.success(
+                        f"✅ Found {len(filtered_stocks)} stocks matching our criteria"
+                    )
+
                     col1, col2, col3, col4 = st.columns(4)
-                    
+
                     with col1:
-                        st.metric(
-                            "📊 Total Stocks",
-                            len(filtered_stocks),
-                            delta=None
-                        )
-                    
+                        st.metric("📊 Total Stocks",
+                                  len(filtered_stocks),
+                                  delta=None)
+
                     with col2:
                         avg_change = filtered_stocks['per_chg'].mean()
-                        st.metric(
-                            "📈 Avg Change",
-                            f"{avg_change:.2f}%",
-                            delta=f"+{avg_change:.2f}%"
-                        )
-                    
+                        st.metric("📈 Avg Change",
+                                  f"{avg_change:.2f}%",
+                                  delta=f"+{avg_change:.2f}%")
+
                     with col3:
                         max_change = filtered_stocks['per_chg'].max()
-                        st.metric(
-                            "🚀 Top Gainer",
-                            f"{max_change:.2f}%",
-                            delta=f"+{max_change:.2f}%"
-                        )
-                    
+                        st.metric("🚀 Top Gainer",
+                                  f"{max_change:.2f}%",
+                                  delta=f"+{max_change:.2f}%")
+
                     with col4:
                         min_price = filtered_stocks['close'].min()
                         max_price = filtered_stocks['close'].max()
-                        st.metric(
-                            "💰 Price Range",
-                            f"₹{min_price:.0f} - ₹{max_price:.0f}",
-                            delta=None
-                        )
-                    
+                        st.metric("💰 Price Range",
+                                  f"₹{min_price:.0f} - ₹{max_price:.0f}",
+                                  delta=None)
+
                     st.markdown("---")
-                    
+
                     display_df = filtered_stocks.copy()
-                    display_df.columns = ['Stock Code', 'Change (%)', 'Close Price (₹)']
-                    display_df['Change (%)'] = display_df['Change (%)'].round(2)
-                    display_df['Close Price (₹)'] = display_df['Close Price (₹)'].round(2)
+                    display_df.columns = [
+                        'Stock Code', 'Change (%)', 'Close Price (₹)'
+                    ]
+                    display_df['Change (%)'] = display_df['Change (%)'].round(
+                        2)
+                    display_df['Close Price (₹)'] = display_df[
+                        'Close Price (₹)'].round(2)
                     display_df.insert(0, 'Rank', range(1, len(display_df) + 1))
-                    
+
                     def color_change(val):
-                        if val > 5:
+                        if val > 4.5:
                             color = '#28a745'
-                        elif val > 3:
+                        elif val > 2.95:
                             color = '#17a2b8'
                         else:
                             color = '#6c757d'
                         return f'color: {color}; font-weight: bold'
-                    
+
                     styled_df = display_df.style.map(
-                        color_change, 
-                        subset=['Change (%)']
-                    ).format({
-                        'Change (%)': '{:.2f}%',
-                        'Close Price (₹)': '₹{:.2f}'
-                    })
-                    
-                    st.dataframe(
-                        styled_df,
-                        use_container_width=True,
-                        hide_index=True,
-                        height=400
-                    )
-                    
+                        color_change, subset=['Change (%)']).format({
+                            'Change (%)':
+                            '{:.2f}%',
+                            'Close Price (₹)':
+                            '₹{:.2f}'
+                        })
+
+                    st.dataframe(styled_df,
+                                 use_container_width=True,
+                                 hide_index=True,
+                                 height=400)
+
                     st.markdown("---")
-                    
+
                     col1, col2 = st.columns([1, 4])
-                    
+
                     with col1:
                         csv = filtered_stocks.to_csv(index=False)
                         st.download_button(
@@ -229,17 +292,18 @@ def render_screener_tab():
                             data=csv,
                             file_name=f"stock_screener_{date.today()}.csv",
                             mime="text/csv",
-                            use_container_width=True
-                        )
-                    
+                            use_container_width=True)
+
                     with col2:
                         st.caption("💡 Data refreshes every 5 minutes.")
-                    
+
                 else:
-                    st.warning(f"⚠️ No stocks found with change >= {min_change}%. Try lowering the filter.")
+                    st.warning(
+                        f"⚠️ No stocks found with change >= {min_change}%. Try lowering the filter."
+                    )
             else:
                 st.error("❌ Data format error. Please refresh and try again.")
-        
+
         except Exception as e:
             st.error(f"❌ Error processing data: {str(e)}")
     else:
@@ -335,7 +399,7 @@ def get_company_info(symbol):
         company_info = st_ticker.get_info()
         PE = company_info.get("trailingPE")
         if PE is not None and isinstance(PE, (int, float)) and PE > 0:
-            return round(PE, 2)
+            return round(PE, 1)
         return "N/A"
     except Exception:
         return "N/A"
@@ -353,13 +417,13 @@ def create_mplfinance_chart(data, symbol, key_value, atr_period):
     ap0.append(
         mpf.make_addplot(chart_data['Buy_Signal'],
                          type='scatter',
-                         markersize=80,
+                         markersize=90,
                          marker='^',
                          color='green'))
     ap0.append(
         mpf.make_addplot(chart_data['Sell_Signal'],
                          type='scatter',
-                         markersize=80,
+                         markersize=90,
                          marker='v',
                          color='red'))
     current_price = round(chart_data["Close"].iloc[-1], 2)
@@ -374,14 +438,19 @@ def create_mplfinance_chart(data, symbol, key_value, atr_period):
         type='candle',
         style=my_style,
         addplot=ap0,
-        title=
-        f'{symbol[:-3]} @{current_price} | PE: {PE} | Key: {key_value} | ATR: {atr_period}',
         ylabel='Price',
-        figsize=(12.5, 8),
+        figsize=(12,7),
         volume=True,
         returnfig=True,
-        warn_too_much_data=10000)
+        warn_too_much_data=10000
+    )
+
+    fig.text(0.5, 0.96, f"{symbol[:-3]} — ₹{current_price}",
+             ha='center', fontsize=17, fontweight='bold')
+    fig.text(0.5, 0.925, f"PE {PE} | Key {key_value} | ATR {atr_period} ",
+             ha='center', fontsize=12.5, color='gray')
     return fig
+
 
 
 def create_ema_chart(data, symbol):
@@ -416,7 +485,7 @@ def create_ema_chart(data, symbol):
 def main():
     # Initialize session state for symbol if not exists
     if 'symbol_to_analyze' not in st.session_state:
-        st.session_state['symbol_to_analyze'] = "PRECAM"
+        st.session_state['symbol_to_analyze'] = "SYNCOMF"
     if 'suffix_to_use' not in st.session_state:
         st.session_state['suffix_to_use'] = ".NS"
 
@@ -424,7 +493,7 @@ def main():
                 unsafe_allow_html=True)
 
     # Main Tabs for the Application
-    main_tab1, main_tab2 = st.tabs(["Stock Analysis", "Momentum Screener"])
+    main_tab1, main_tab2, main_tab3 = st.tabs(["Stock Analysis", "Multi-Year BO Stocks", "History"])
 
     with main_tab1:
         # Top Filter Bar
@@ -441,11 +510,12 @@ def main():
                     placeholder="Symbol",
                     key="symbol_text_input").upper().strip()
             with sub_col2:
-                extension = st.selectbox("Ext",
-                                         options=["None", ".NS", ".BO"],
-                                         index=["None", ".NS", ".BO"].index(
-                                             st.session_state['suffix_to_use']),
-                                         key="suffix_select")
+                extension = st.selectbox(
+                    "Ext",
+                    options=["None", ".NS", ".BO"],
+                    index=["None", ".NS",
+                           ".BO"].index(st.session_state['suffix_to_use']),
+                    key="suffix_select")
 
         # Update session state from widgets
         st.session_state['symbol_to_analyze'] = symbol_input
@@ -467,7 +537,8 @@ def main():
         with filter_col4:
             end_date = st.date_input("End",
                                      value=datetime.now() + timedelta(days=1),
-                                     max_value=datetime.now() + timedelta(days=1))
+                                     max_value=datetime.now() +
+                                     timedelta(days=1))
 
         with filter_col5:
             st.write("")  # vertical alignment
@@ -485,9 +556,9 @@ def main():
             if symbol_input:
                 try:
                     with st.spinner("Loading..."):
-                        data = fetch_stock_data(full_symbol,
-                                                start_date.strftime('%Y-%m-%d'),
-                                                end_date.strftime('%Y-%m-%d'))
+                        data = fetch_stock_data(
+                            full_symbol, start_date.strftime('%Y-%m-%d'),
+                            end_date.strftime('%Y-%m-%d'))
                         if data.empty:
                             st.error(f"No data for: {full_symbol}")
                             return
@@ -499,7 +570,8 @@ def main():
                         analyzed_data["Close"].iloc[-1] -
                         analyzed_data["Close"].iloc[-2], 2)
                     price_change_pct = round(
-                        (price_change / analyzed_data["Close"].iloc[-2]) * 100, 2)
+                        (price_change / analyzed_data["Close"].iloc[-2]) * 100,
+                        2)
                     PE = get_company_info(full_symbol)
                     latest_position = analyzed_data["Position"].iloc[-1]
                     position_text = "Long" if latest_position == 1 else "Short" if latest_position == -1 else "Neutral"
@@ -529,16 +601,28 @@ def main():
                         recent_data = analyzed_data.tail(5)
                         buy_sig = recent_data[recent_data['Buy'] == True]
                         sell_sig = recent_data[recent_data['Sell'] == True]
+                        
+                        latest_signal = "NEUTRAL"
                         if not buy_sig.empty:
+                            latest_signal = "BUY"
                             for _, r in buy_sig.iterrows():
                                 st.write(
-                                    f"🟢 Buy: {r['Date'].strftime('%m-%d')} @ {round(r['Close'], 2)}"
+                                    f"🟢 Buy: {r['Date'].strftime('%b-%d')} @ {round(r['Close'], 2)}"
                                 )
-                        if not sell_sig.empty:
+                        elif not sell_sig.empty:
+                            latest_signal = "SELL"
                             for _, r in sell_sig.iterrows():
                                 st.write(
-                                    f"🔴 Sell: {r['Date'].strftime('%m-%d')} @ {round(r['Close'], 2)}"
+                                    f"🔴 Sell: {r['Date'].strftime('%b-%d')} @ {round(r['Close'], 2)}"
                                 )
+                        
+                        # Save to history
+                        try:
+                            conn = get_db_connection()
+                            save_stock_history(full_symbol, latest_signal, conn)
+                        except Exception as db_err:
+                            st.sidebar.error(f"History log failed: {db_err}")
+
                     with sig_col2:
                         pass
 
@@ -550,10 +634,32 @@ def main():
     with main_tab2:
         render_screener_tab()
 
+    with main_tab3:
+        st.subheader("📜 Search History")
+        try:
+            conn = get_db_connection()
+            history = get_stock_history(conn)
+            if history:
+                h_df = pd.DataFrame(history, columns=["Symbol", "Signal", "Date Checked"])
+                
+                # Format signal with colors
+                def color_signal(val):
+                    color = 'green' if val == 'BUY' else 'red' if val == 'SELL' else 'gray'
+                    return f'color: {color}; font-weight: bold'
+                
+                st.dataframe(
+                    h_df.style.map(color_signal, subset=['Signal']),
+                    use_container_width=True,
+                    hide_index=True
+                )
+            else:
+                st.info("No history yet. Analyze some stocks to see them here!")
+        except Exception as e:
+            st.error(f"Could not load history: {e}")
 
 
 if __name__ == "__main__":
     main()
 
-st.link_button("🚀 Open Chartink Screener",
+st.link_button("🚀 Open Screener on Browser",
                "https://chartink.com/screener/multi-year-breakout")

@@ -97,11 +97,18 @@ def save_stock_history(symbol, signal, conn):
     Insert or update stock history record.
 
     Features:
+    - Normalizes symbol (removes .NS, .BO)
     - Stores latest signal (BUY/SELL)
     - Prevents duplicate symbols (updates instead)
     - Keeps only latest 50 entries
     - Ensures index exists for performance
     """
+
+    # Normalize symbol by removing common suffixes
+    clean_symbol = symbol.upper()
+    for suffix in ['.NS', '.BO']:
+        if clean_symbol.endswith(suffix):
+            clean_symbol = clean_symbol[: -len(suffix)]
 
     try:
         with conn.cursor() as cur:
@@ -129,7 +136,7 @@ def save_stock_history(symbol, signal, conn):
                 DO UPDATE SET
                     latest_signal = EXCLUDED.latest_signal,
                     date_checked = EXCLUDED.date_checked;
-            """, (symbol.upper(), signal.upper()))
+            """, (clean_symbol, signal.upper()))
 
             # 4️⃣ Keep only latest 50 records
             cur.execute("""

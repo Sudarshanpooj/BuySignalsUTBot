@@ -70,7 +70,26 @@ st.markdown("""
 
 @st.cache_resource
 def get_db_connection():
-    return psycopg2.connect(os.environ.get("DATABASE_URL"))
+    conn = psycopg2.connect(os.environ.get("DATABASE_URL"))
+    # Ensure table exists on startup
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                CREATE TABLE IF NOT EXISTS StockHistory (
+                    symbol TEXT PRIMARY KEY,
+                    latest_signal TEXT,
+                    date_checked TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                );
+            """)
+            cur.execute("""
+                CREATE INDEX IF NOT EXISTS idx_date_checked
+                ON StockHistory(date_checked DESC);
+            """)
+        conn.commit()
+    except Exception as e:
+        conn.rollback()
+        print(f"Startup DB Error: {e}")
+    return conn
 
 
 def save_stock_history(symbol, signal, conn):

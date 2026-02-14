@@ -6,7 +6,10 @@ from datetime import datetime
 
 class GPTNotesDB:
     def __init__(self, db_config: dict):
-        self.conn = psycopg2.connect(**db_config)
+        if "dsn" in db_config:
+            self.conn = psycopg2.connect(db_config["dsn"])
+        else:
+            self.conn = psycopg2.connect(**db_config)
         self.create_table()
 
     def create_table(self):

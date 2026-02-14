@@ -15,6 +15,7 @@ import base64
 import streamlit.components.v1 as components
 import psycopg2
 import os
+from gpt_notes import GPTNotesDB, GPTNotesUI
 
 # ... (rest of imports)
 
@@ -596,6 +597,14 @@ def main():
                 key_value = st.slider("Key Value", 1.0, 10.0, 4.0, 0.5)
             with adv_col2:
                 atr_period = st.slider("ATR Period", 5, 50, 21)
+
+        # Initialize GPT Notes
+        try:
+            notes_db = GPTNotesDB({"dsn": os.environ.get("DATABASE_URL")})
+            notes_ui = GPTNotesUI(notes_db)
+        except Exception as e:
+            st.sidebar.error(f"Failed to initialize GPT Notes: {e}")
+            notes_ui = None
 
         if run_btn:
             if symbol_input:

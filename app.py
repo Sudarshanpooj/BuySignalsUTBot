@@ -190,9 +190,17 @@ def save_stock_history(symbol, signal, conn):
         print("Database Error:", e)
 
 
-get_stock_history = lambda conn: (lambda c: (c.execute(
-    "SELECT symbol, latest_signal, date_checked FROM StockHistory ORDER BY date_checked DESC;"
-), c.fetchall())[1])(conn.cursor())
+def get_stock_history(conn):
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT symbol, latest_signal, date_checked FROM StockHistory ORDER BY date_checked DESC;"
+            )
+            return cur.fetchall()
+    except Exception as e:
+        conn.rollback()
+        print(f"Fetch History Error: {e}")
+        return []
 
 
 @st.cache_data(ttl=300)

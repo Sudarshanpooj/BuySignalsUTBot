@@ -74,6 +74,7 @@ def get_db_connection():
     # Ensure table exists on startup
     try:
         with conn.cursor() as cur:
+            cur.execute("SET TIME ZONE 'Asia/Kolkata';")
             cur.execute("""
                 CREATE TABLE IF NOT EXISTS StockHistory (
                     symbol TEXT PRIMARY KEY,
@@ -108,7 +109,7 @@ def save_stock_history(symbol, signal, conn):
     clean_symbol = symbol.upper()
     for suffix in ['.NS', '.BO']:
         if clean_symbol.endswith(suffix):
-            clean_symbol = clean_symbol[: -len(suffix)]
+            clean_symbol = clean_symbol[:-len(suffix)]
 
     try:
         with conn.cursor() as cur:
@@ -129,7 +130,8 @@ def save_stock_history(symbol, signal, conn):
             """)
 
             # 3️⃣ Insert or Update (UPSERT)
-            cur.execute("""
+            cur.execute(
+                """
                 INSERT INTO StockHistory (symbol, latest_signal, date_checked)
                 VALUES (%s, %s, NOW())
                 ON CONFLICT (symbol)
@@ -144,7 +146,7 @@ def save_stock_history(symbol, signal, conn):
                 WHERE symbol NOT IN (
                     SELECT symbol FROM StockHistory
                     ORDER BY date_checked DESC
-                    LIMIT 50
+                    LIMIT 60
                 );
             """)
 
@@ -226,7 +228,12 @@ def render_screener_tab():
 
     st.sidebar.markdown("---")
     st.sidebar.markdown("### 📈 About Screener")
-    st.sidebar.info("Find stocks showing strong long-term momentum and liquidity. It "                        "selects shares with high monthly RSI, positive MACD, sufficient"                        " price, volume, and market value. It also checks if recent MACD "                       " values are breaking above their highest level from the past 35 "                       "months, signaling potential bullish strength.")
+    st.sidebar.info(
+        "Find stocks showing strong long-term momentum and liquidity. It "
+        "selects shares with high monthly RSI, positive MACD, sufficient"
+        " price, volume, and market value. It also checks if recent MACD "
+        " values are breaking above their highest level from the past 35 "
+        "months, signaling potential bullish strength.")
 
     with st.spinner("🔍Scanning stocks..."):
         stock_data = fetch_screener_data()
@@ -273,8 +280,6 @@ def render_screener_tab():
                                   f"₹{min_price:.0f} - ₹{max_price:.0f}",
                                   delta=None)
 
-                    st.markdown("---")
-
                     display_df = filtered_stocks.copy()
                     display_df.columns = [
                         'Stock Code', 'Change (%)', 'Close Price (₹)'
@@ -306,8 +311,6 @@ def render_screener_tab():
                                  use_container_width=True,
                                  hide_index=True,
                                  height=400)
-
-                    st.markdown("---")
 
                     col1, col2 = st.columns([1, 4])
 
@@ -459,24 +462,29 @@ def create_mplfinance_chart(data, symbol, key_value, atr_period):
                                       'font.size': 10,
                                       'axes.titlesize': 12
                                   })
-    fig, axes = mpf.plot(
-        chart_data,
-        type='candle',
-        style=my_style,
-        addplot=ap0,
-        ylabel='Price',
-        figsize=(12,7),
-        volume=True,
-        returnfig=True,
-        warn_too_much_data=10000
-    )
+    fig, axes = mpf.plot(chart_data,
+                         type='candle',
+                         style=my_style,
+                         addplot=ap0,
+                         ylabel='Price',
+                         figsize=(12, 7),
+                         volume=True,
+                         returnfig=True,
+                         warn_too_much_data=10000)
 
-    fig.text(0.5, 0.96, f"{symbol[:-3]} — ₹{current_price}",
-             ha='center', fontsize=17, fontweight='bold')
-    fig.text(0.5, 0.925, f"PE {PE} | Key {key_value} | ATR {atr_period} ",
-             ha='center', fontsize=12.5, color='gray')
+    fig.text(0.5,
+             0.96,
+             f"{symbol[:-3]} — ₹{current_price}",
+             ha='center',
+             fontsize=17,
+             fontweight='bold')
+    fig.text(0.5,
+             0.925,
+             f"PE {PE} | Key {key_value} | ATR {atr_period} ",
+             ha='center',
+             fontsize=12.5,
+             color='gray')
     return fig
-
 
 
 def create_ema_chart(data, symbol):
@@ -519,7 +527,8 @@ def main():
                 unsafe_allow_html=True)
 
     # Main Tabs for the Application
-    main_tab1, main_tab2, main_tab3 = st.tabs(["Stock Analysis", "Multi-Year BO Stocks", "History"])
+    main_tab1, main_tab2, main_tab3 = st.tabs(
+        ["Stock Analysis", "Multi-Year BO Stocks", "History"])
 
     with main_tab1:
         # Top Filter Bar
@@ -533,19 +542,30 @@ def main():
                 symbol_input = st.text_input(
                     "Sym",
                     value=st.session_state['symbol_to_analyze'],
-                    placeholder="Symbol",
+                    placeholder="Stock Code",
                     key="symbol_text_input").upper().strip()
             with sub_col2:
                 extension = st.selectbox(
                     "Ext",
                     options=["None", ".NS", ".BO"],
-                    index=["None", ".NS",
-                           ".BO"].index(st.session_state['suffix_to_use']),
+                    index=[
+                        "None",
+                        ".NS",
+                        ".BO",
+                    ].index(st.session_state['suffix_to_use']),
                     key="suffix_select")
 
         # Update session state from widgets
         st.session_state['symbol_to_analyze'] = symbol_input
         st.session_state['suffix_to_use'] = extension
+
+        symbol = st.session_state["symbol_to_analyze"]
+
+        screener_url = f"https://www.screener.in/company/{symbol.upper()}/"
+        st.sidebar.link_button("🔍 Open Screener", screener_url)
+
+        # NSE_url = f"https://www.nseindia.com/get-quote/equity/{symbol.upper()}/Ksolves-India-Limited/"
+        # st.sidebar.link_button("🔍 Open NSE", NSE_url)
 
         full_symbol = symbol_input
         if extension != "None" and not symbol_input.endswith(extension):
@@ -559,7 +579,6 @@ def main():
             start_date = st.date_input("Start",
                                        value=datetime(2025, 2, 1),
                                        max_value=datetime.now())
-
         with filter_col4:
             end_date = st.date_input("End",
                                      value=datetime.now() + timedelta(days=1),
@@ -624,10 +643,10 @@ def main():
                     # Export & Signals
                     sig_col1, sig_col2 = st.columns([2, 1])
                     with sig_col1:
-                        recent_data = analyzed_data.tail(5)
+                        recent_data = analyzed_data.tail(12)
                         buy_sig = recent_data[recent_data['Buy'] == True]
                         sell_sig = recent_data[recent_data['Sell'] == True]
-                        
+
                         latest_signal = "NEUTRAL"
                         if not buy_sig.empty:
                             latest_signal = "BUY"
@@ -641,11 +660,12 @@ def main():
                                 st.write(
                                     f"🔴 Sell: {r['Date'].strftime('%b-%d')} @ {round(r['Close'], 2)}"
                                 )
-                        
+
                         # Save to history
                         try:
                             conn = get_db_connection()
-                            save_stock_history(full_symbol, latest_signal, conn)
+                            save_stock_history(full_symbol, latest_signal,
+                                               conn)
                         except Exception as db_err:
                             st.sidebar.error(f"History log failed: {db_err}")
 
@@ -666,20 +686,24 @@ def main():
             conn = get_db_connection()
             history = get_stock_history(conn)
             if history:
-                h_df = pd.DataFrame(history, columns=["Symbol", "Signal", "Date Checked"])
-                
+                h_df = pd.DataFrame(
+                    history, columns=["Symbol", "Signal", "Date Checked"])
+
+                # DD MMM Format timestamp here
+                h_df["Date Checked"] = pd.to_datetime(
+                    h_df["Date Checked"]).dt.strftime("%d %b %I:%M %p")
+
                 # Format signal with colors
                 def color_signal(val):
                     color = 'green' if val == 'BUY' else 'red' if val == 'SELL' else 'gray'
                     return f'color: {color}; font-weight: bold'
-                
-                st.dataframe(
-                    h_df.style.map(color_signal, subset=['Signal']),
-                    use_container_width=True,
-                    hide_index=True
-                )
+
+                st.dataframe(h_df.style.map(color_signal, subset=['Signal']),
+                             use_container_width=True,
+                             hide_index=True)
             else:
-                st.info("No history yet. Analyze some stocks to see them here!")
+                st.info(
+                    "No history yet. Analyze some stocks to see them here!")
         except Exception as e:
             st.error(f"Could not load history: {e}")
 
@@ -687,5 +711,11 @@ def main():
 if __name__ == "__main__":
     main()
 
-st.link_button("🚀 Open Screener on Browser",
+st.link_button(
+    "🚀 Stocky Mind Screener",
+    "https://chartink.com/screener/stocks-trading-within-25-of-their-52-week-high-omkar-banne"
+)
+
+st.markdown("---")
+st.link_button("🚀 Open Chartink on Browser",
                "https://chartink.com/screener/multi-year-breakout")

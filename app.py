@@ -69,6 +69,38 @@ st.markdown("""
             unsafe_allow_html=True)
 
 
+def save_watchlist(symbol, conn):
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                CREATE TABLE IF NOT EXISTS Watchlist (
+                    symbol TEXT PRIMARY KEY,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                );
+            """)
+            cur.execute("INSERT INTO Watchlist (symbol) VALUES (%s) ON CONFLICT (symbol) DO NOTHING", (symbol.upper(),))
+            conn.commit()
+    except Exception as e:
+        conn.rollback()
+        print("Watchlist Error:", e)
+
+def get_watchlist(conn):
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT symbol FROM Watchlist ORDER BY symbol ASC")
+            return [row[0] for row in cur.fetchall()]
+    except Exception:
+        return []
+
+def delete_from_watchlist(symbol, conn):
+    try:
+        with conn.cursor() as cur:
+            cur.execute("DELETE FROM Watchlist WHERE symbol = %s", (symbol.upper(),))
+            conn.commit()
+    except Exception as e:
+        conn.rollback()
+        print("Delete Watchlist Error:", e)
+
 @st.cache_resource
 def get_db_connection():
     conn = psycopg2.connect(os.environ.get("DATABASE_URL"))
@@ -528,8 +560,7 @@ def main():
                 unsafe_allow_html=True)
 
     # Main Tabs for the Application
-    main_tab1, main_tab2, main_tab3 = st.tabs(
-        ["Stock Analysis", "Multi-Year BO Stocks", "History"])
+    main_tab1, main_tab2, main_tab3, main_tab4 = st.tabs(["Stock Analysis", "Multi-Year BO Stocks", "Watchlist", "History"])
 
     with main_tab1:
         # Top Filter Bar
@@ -675,8 +706,16 @@ def main():
                             conn = get_db_connection()
                             save_stock_history(full_symbol, latest_signal,
                                                conn)
+                            
+                            if st.button("⭐ Add to Watchlist"):
+                                save_watchlist(full_symbol, conn)
+                                st.success(f"Added {full_symbol} to watchlist!")
                         except Exception as db_err:
                             st.sidebar.error(f"History log failed: {db_err}")
+
+                    if notes_ui:
+                        st.divider()
+                        notes_ui.page(full_symbol)
 
                     with sig_col2:
                         pass
@@ -690,6 +729,28 @@ def main():
         render_screener_tab()
 
     with main_tab3:
+        st.subheader("⭐ My Watchlist")
+        try:
+            conn = get_db_connection()
+            watchlist = get_watchlist(conn)
+            
+            if watchlist:
+                for symbol in watchlist:
+                    with st.container(border=True):
+                        col1, col2, col3 = st.columns([2, 1, 1])
+                        col1.write(f"**{symbol}**")
+                        if col2.button("Analyze", key=f"analyze_{symbol}"):
+                            st.session_state['symbol_to_analyze'] = symbol
+                            st.rerun()
+                        if col3.button("Remove", key=f"remove_{symbol}"):
+                            delete_from_watchlist(symbol, conn)
+                            st.rerun()
+            else:
+                st.info("Watchlist is empty. Add stocks from the Analysis tab!")
+        except Exception as e:
+            st.error(f"Watchlist error: {e}")
+
+    with main_tab4:
         st.subheader("📜 Search History")
         try:
             conn = get_db_connection()

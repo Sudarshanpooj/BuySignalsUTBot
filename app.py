@@ -637,14 +637,6 @@ def main():
             with adv_col2:
                 atr_period = st.slider("ATR Period", 5, 50, 21)
 
-        # Initialize GPT Notes
-        try:
-            notes_db = GPTNotesDB({"dsn": os.environ.get("DATABASE_URL")})
-            notes_ui = GPTNotesUI(notes_db)
-        except Exception as e:
-            st.sidebar.error(f"Failed to initialize GPT Notes: {e}")
-            notes_ui = None
-
         if run_btn:
             if symbol_input:
                 try:
@@ -714,16 +706,8 @@ def main():
                             conn = get_db_connection()
                             save_stock_history(full_symbol, latest_signal,
                                                conn)
-                            
-                            if st.button("⭐ Add to Notes"):
-                                save_watchlist(full_symbol, conn)
-                                st.success(f"Added {full_symbol} to Notes!")
                         except Exception as db_err:
                             st.sidebar.error(f"History log failed: {db_err}")
-
-                    if notes_ui:
-                        st.divider()
-                        notes_ui.page(full_symbol)
 
                     with sig_col2:
                         pass
@@ -737,26 +721,23 @@ def main():
         render_screener_tab()
 
     with main_tab3:
-        st.subheader("⭐ My Notes")
+        st.subheader("📝 Stock Notes")
+        
+        # Initialize GPT Notes
         try:
-            conn = get_db_connection()
-            watchlist = get_watchlist(conn)
-            
-            if watchlist:
-                for symbol in watchlist:
-                    with st.container(border=True):
-                        col1, col2, col3 = st.columns([2, 1, 1])
-                        col1.write(f"**{symbol}**")
-                        if col2.button("Analyze", key=f"analyze_{symbol}"):
-                            st.session_state['symbol_to_analyze'] = symbol
-                            st.rerun()
-                        if col3.button("Remove", key=f"remove_{symbol}"):
-                            delete_from_watchlist(symbol, conn)
-                            st.rerun()
-            else:
-                st.info("Watchlist is empty. Add stocks from the Analysis tab!")
+            notes_db = GPTNotesDB({"dsn": os.environ.get("DATABASE_URL")})
+            notes_ui = GPTNotesUI(notes_db)
         except Exception as e:
-            st.error(f"Watchlist error: {e}")
+            st.error(f"Failed to initialize GPT Notes: {e}")
+            notes_ui = None
+
+        if notes_ui:
+            # Let user select/type a symbol for notes
+            note_symbol = st.text_input("Enter Stock Symbol for Notes", 
+                                       value=st.session_state.get('symbol_to_analyze', 'SYNCOMF'),
+                                       key="note_symbol_input").upper().strip()
+            if note_symbol:
+                notes_ui.page(note_symbol)
 
     with main_tab4:
         st.subheader("📜 Search History")

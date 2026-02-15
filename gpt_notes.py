@@ -25,10 +25,23 @@ class GPTNotesDB:
             """)
             self.conn.commit()
 
+    def get_all_notes(self, search_query=None):
+        with self.conn.cursor(cursor_factory=RealDictCursor) as cur:
+            if search_query:
+                query = """
+                    SELECT * FROM gpt_notes 
+                    WHERE stock_symbol ILIKE %s OR note ILIKE %s
+                    ORDER BY updated_at DESC
+                """
+                cur.execute(query, (f"%{search_query}%", f"%{search_query}%"))
+            else:
+                cur.execute("SELECT * FROM gpt_notes ORDER BY updated_at DESC")
+            return cur.fetchall()
+
     def get_notes(self, symbol):
         with self.conn.cursor(cursor_factory=RealDictCursor) as cur:
             cur.execute(
-                "SELECT * FROM gpt_notes WHERE stock_symbol=%s ORDER BY created_at DESC",
+                "SELECT * FROM gpt_notes WHERE stock_symbol=%s ORDER BY updated_at DESC",
                 (symbol,))
             return cur.fetchall()
 
@@ -59,33 +72,38 @@ class GPTNotesUI:
     def __init__(self, db: GPTNotesDB):
         self.db = db
 
-    def page(self, symbol: str):
-
+    def page(self, symbol: str = ""):
         st.subheader("🧠 GPT Analysis Notes")
-        st.caption(f"Stock → {symbol}")
+        
+        # Search bar
+        search_query = st.text_input("🔍 Search Notes", placeholder="Search symbol or content...", key="notes_search")
 
         tab1, tab2 = st.tabs(["📄 View Notes", "✍ Add / Edit"])
 
         # ---------------- VIEW TAB ----------------
         with tab1:
-            notes = self.db.get_notes(symbol)
+            notes = self.db.get_all_notes(search_query)
 
             if not notes:
-                st.info("No notes saved yet.")
+                st.info("No notes found.")
 
             for n in notes:
                 with st.container(border=True):
-
+                    st.markdown(f"### 📌 {n['stock_symbol']}")
                     st.markdown(
                         f"<pre style='white-space:pre-wrap;font-family:monospace'>{n['note']}</pre>",
                         unsafe_allow_html=True
                     )
+                    
+                    st.caption(f"Last updated: {n['updated_at'].strftime('%d %b %Y, %I:%M %p')}")
 
                     col1, col2 = st.columns(2)
 
                     if col1.button("✏ Edit", key=f"edit{n['id']}"):
                         st.session_state.edit_id = n["id"]
                         st.session_state.edit_text = n["note"]
+                        st.session_state.edit_symbol = n["stock_symbol"]
+                        st.rerun()
 
                     if col2.button("🗑 Delete", key=f"del{n['id']}"):
                         self.db.delete_note(n["id"])
@@ -93,37 +111,48 @@ class GPTNotesUI:
 
         # ---------------- EDIT / ADD TAB ----------------
         with tab2:
-
             edit_id = st.session_state.get("edit_id", None)
             default_text = st.session_state.get("edit_text", "")
+            default_symbol = st.session_state.get("edit_symbol", symbol if symbol else "")
+
+            target_symbol = st.text_input("Stock Symbol", value=default_symbol, key="note_target_symbol").upper().strip()
 
             text = st.text_area(
                 "Paste GPT analysis",
                 value=default_text,
                 height=400,
-                key=f"note_area_{symbol}"
+                key=f"note_area"
             )
 
             col1, col2 = st.columns(2)
 
             # SAVE NEW
             if edit_id is None:
-                if col1.button("💾 Save", key=f"save_new_{symbol}"):
-                    if text.strip():
-                        self.db.add_note(symbol, text)
+                if col1.button("💾 Save", key=f"save_new"):
+                    if text.strip() and target_symbol:
+                        self.db.add_note(target_symbol, text)
                         st.success("Saved")
                         st.rerun()
+                    elif not target_symbol:
+                        st.warning("Please enter a stock symbol")
 
             # UPDATE EXISTING
             else:
-                if col1.button("✅ Update", key=f"update_note_{symbol}"):
-                    self.db.update_note(edit_id, text)
-                    st.session_state.edit_id = None
-                    st.session_state.edit_text = ""
-                    st.success("Updated")
-                    st.rerun()
+                if col1.button("✅ Update", key=f"update_note"):
+                    if text.strip() and target_symbol:
+                        with self.db.conn.cursor() as cur:
+                            cur.execute(
+                                "UPDATE gpt_notes SET note=%s, stock_symbol=%s, updated_at=%s WHERE id=%s",
+                                (text, target_symbol, datetime.now(), edit_id))
+                            self.db.conn.commit()
+                        st.session_state.edit_id = None
+                        st.session_state.edit_text = ""
+                        st.session_state.edit_symbol = ""
+                        st.success("Updated")
+                        st.rerun()
 
-                if col2.button("Cancel", key=f"cancel_edit_{symbol}"):
+                if col2.button("Cancel", key=f"cancel_edit"):
                     st.session_state.edit_id = None
                     st.session_state.edit_text = ""
+                    st.session_state.edit_symbol = ""
                     st.rerun()

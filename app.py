@@ -78,11 +78,14 @@ def save_watchlist(symbol, conn):
                     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                 );
             """)
-            cur.execute("INSERT INTO Watchlist (symbol) VALUES (%s) ON CONFLICT (symbol) DO NOTHING", (symbol.upper(),))
+            cur.execute(
+                "INSERT INTO Watchlist (symbol) VALUES (%s) ON CONFLICT (symbol) DO NOTHING",
+                (symbol.upper(), ))
             conn.commit()
     except Exception as e:
         conn.rollback()
         print("Watchlist Error:", e)
+
 
 def get_watchlist(conn):
     try:
@@ -92,14 +95,17 @@ def get_watchlist(conn):
     except Exception:
         return []
 
+
 def delete_from_watchlist(symbol, conn):
     try:
         with conn.cursor() as cur:
-            cur.execute("DELETE FROM Watchlist WHERE symbol = %s", (symbol.upper(),))
+            cur.execute("DELETE FROM Watchlist WHERE symbol = %s",
+                        (symbol.upper(), ))
             conn.commit()
     except Exception as e:
         conn.rollback()
         print("Delete Watchlist Error:", e)
+
 
 @st.cache_resource
 def get_db_connection():
@@ -568,7 +574,8 @@ def main():
                 unsafe_allow_html=True)
 
     # Main Tabs for the Application
-    main_tab1, main_tab2, main_tab3, main_tab4 = st.tabs(["Stock Analysis", "Multi-Year BO Stocks", "Notes", "History"])
+    main_tab1, main_tab2, main_tab3, main_tab4 = st.tabs(
+        ["Stock Analysis", "Multi-Year BO Stocks", "Notes", "History"])
 
     with main_tab1:
         # Top Filter Bar
@@ -721,8 +728,6 @@ def main():
         render_screener_tab()
 
     with main_tab3:
-        st.subheader("📝 Stock Notes")
-        
         # Initialize GPT Notes
         try:
             notes_db = GPTNotesDB({"dsn": os.environ.get("DATABASE_URL")})
@@ -732,12 +737,7 @@ def main():
             notes_ui = None
 
         if notes_ui:
-            # Let user select/type a symbol for notes
-            note_symbol = st.text_input("Enter Stock Symbol for Notes", 
-                                       value=st.session_state.get('symbol_to_analyze', 'SYNCOMF'),
-                                       key="note_symbol_input").upper().strip()
-            if note_symbol:
-                notes_ui.page(note_symbol)
+            notes_ui.page(st.session_state.get('symbol_to_analyze', ''))
 
     with main_tab4:
         st.subheader("📜 Search History")
@@ -748,33 +748,46 @@ def main():
                 h_df = pd.DataFrame(
                     history, columns=["Symbol", "Signal", "Date Checked"])
 
-                # DD MMM Format timestamp here
-                h_df["Date Checked"] = pd.to_datetime(
-                    h_df["Date Checked"]).dt.strftime("%d %b %I:%M %p")
+                # Ensure we have data
+                if not h_df.empty:
+                    # DD MMM Format timestamp here
+                    h_df["Date Checked"] = pd.to_datetime(
+                        h_df["Date Checked"]).dt.strftime("%d %b %I:%M %p")
 
-                # Format signal with colors
-                def color_signal(val):
-                    color = 'green' if val == 'BUY' else 'red' if val == 'SELL' else 'gray'
-                    return f'color: {color}; font-weight: bold'
+                    # Format signal with colors
+                    def color_signal(val):
+                        color = 'green' if val == 'BUY' else 'red' if val == 'SELL' else 'gray'
+                        return f'color: {color}; font-weight: bold'
 
-                st.dataframe(h_df.style.map(color_signal, subset=['Signal']),
-                             use_container_width=True,
-                             hide_index=True)
+                    st.dataframe(h_df.style.map(color_signal, subset=['Signal']),
+                                 use_container_width=True,
+                                 hide_index=True)
+                else:
+                    st.info("No history records found.")
             else:
                 st.info(
                     "No history yet. Analyze some stocks to see them here!")
         except Exception as e:
             st.error(f"Could not load history: {e}")
 
+    # Move links into specific tabs
+    with main_tab1:
+        st.divider()
+        st.link_button(
+            "🚀 Stocky Mind Screener",
+            "https://chartink.com/screener/stocks-trading-within-25-of-their-52-week-high-omkar-banne"
+        )
+        st.link_button("🚀 Open Chartink on Browser",
+                       "https://chartink.com/screener/multi-year-breakout")
+
+    with main_tab2:
+        st.divider()
+        st.link_button(
+            "🚀 Stocky Mind Screener",
+            "https://chartink.com/screener/stocks-trading-within-25-of-their-52-week-high-omkar-banne"
+        )
+        st.link_button("🚀 Open Chartink on Browser",
+                       "https://chartink.com/screener/multi-year-breakout")
 
 if __name__ == "__main__":
     main()
-
-st.link_button(
-    "🚀 Stocky Mind Screener",
-    "https://chartink.com/screener/stocks-trading-within-25-of-their-52-week-high-omkar-banne"
-)
-
-st.markdown("---")
-st.link_button("🚀 Open Chartink on Browser",
-               "https://chartink.com/screener/multi-year-breakout")

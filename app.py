@@ -568,7 +568,7 @@ def main():
                 unsafe_allow_html=True)
 
     # Main Tabs for the Application
-    main_tab1, main_tab2, main_tab3, main_tab4 = st.tabs(["Stock Analysis", "Multi-Year BO Stocks", "Watchlist", "History"])
+    main_tab1, main_tab2, main_tab3, main_tab4 = st.tabs(["Stock Analysis", "Multi-Year BO Stocks", "Notes", "History"])
 
     with main_tab1:
         # Top Filter Bar
@@ -715,9 +715,9 @@ def main():
                             save_stock_history(full_symbol, latest_signal,
                                                conn)
                             
-                            if st.button("⭐ Add to Watchlist"):
+                            if st.button("⭐ Add to Notes"):
                                 save_watchlist(full_symbol, conn)
-                                st.success(f"Added {full_symbol} to watchlist!")
+                                st.success(f"Added {full_symbol} to Notes!")
                         except Exception as db_err:
                             st.sidebar.error(f"History log failed: {db_err}")
 
@@ -737,7 +737,7 @@ def main():
         render_screener_tab()
 
     with main_tab3:
-        st.subheader("⭐ My Watchlist")
+        st.subheader("⭐ My Notes")
         try:
             conn = get_db_connection()
             watchlist = get_watchlist(conn)

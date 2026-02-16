@@ -185,7 +185,7 @@ def save_stock_history(symbol, signal, conn):
                 WHERE symbol NOT IN (
                     SELECT symbol FROM StockHistory
                     ORDER BY date_checked DESC
-                    LIMIT 60
+                    LIMIT 100
                 );
             """)
 
@@ -209,7 +209,7 @@ def get_stock_history(conn):
         return []
 
 
-@st.cache_data(ttl=300)
+@st.cache_data(ttl=180)
 def fetch_screener_data():
     """Fetch stock data from Chartink with caching for 5 minutes"""
     base_url = "https://chartink.com/screener"
@@ -375,7 +375,7 @@ def render_screener_tab():
 
                 else:
                     st.warning(
-                        f"⚠️ No stocks found with change >= {min_change}%. Try lowering the filter."
+                        f"⚠️ No stocks found with change > {min_change}%. Try lowering the filter."
                     )
             else:
                 st.error("❌ Data format error. Please refresh and try again.")
@@ -664,6 +664,16 @@ def main():
                     price_change_pct = round(
                         (price_change / analyzed_data["Close"].iloc[-2]) * 100,
                         2)
+                    
+                    # Fetch company info for name
+                    try:
+                        stock_info_obj = yf.Ticker(full_symbol)
+                        company_name = stock_info_obj.info.get('longName', 'N/A')
+                    except Exception:
+                        company_name = "N/A"
+                    
+                    st.markdown(f"### {company_name}")
+                    
                     PE = get_company_info(full_symbol)
                     latest_position = analyzed_data["Position"].iloc[-1]
                     position_text = "Long" if latest_position == 1 else "Short" if latest_position == -1 else "Neutral"
@@ -711,7 +721,7 @@ def main():
                         # Save to history
                         try:
                             conn = get_db_connection()
-                            save_stock_history(full_symbol, latest_signal,
+                            save_stock_history(full_symbol, position_text,
                                                conn)
                         except Exception as db_err:
                             st.sidebar.error(f"History log failed: {db_err}")
@@ -735,9 +745,11 @@ def main():
         except Exception as e:
             st.error(f"Failed to initialize GPT Notes: {e}")
             notes_ui = None
+    ############################################################
 
         if notes_ui:
-            notes_ui.page(st.session_state.get('symbol_to_analyze', ''))
+            notes_ui.page(
+                st.session_state.get('symbol_to_analyze', 'ENGINERSIN'))
 
     with main_tab4:
         st.subheader("📜 Search History")
@@ -746,20 +758,23 @@ def main():
             history = get_stock_history(conn)
             if history:
                 h_df = pd.DataFrame(
-                    history, columns=["Symbol", "Signal", "Date Checked"])
+                    history, columns=["Symbol", "Pos", "Date Checked"])
 
                 # Ensure we have data
                 if not h_df.empty:
-                    # DD MMM Format timestamp here
+                    # Filter out NEUTRAL if it exists
+                    h_df = h_df[h_df["Pos"] != "NEUTRAL"]
+
+                    # Format timestamp here
                     h_df["Date Checked"] = pd.to_datetime(
                         h_df["Date Checked"]).dt.strftime("%d %b %I:%M %p")
 
                     # Format signal with colors
                     def color_signal(val):
-                        color = 'green' if val == 'BUY' else 'red' if val == 'SELL' else 'gray'
-                        return f'color: {color}; font-weight: bold'
+                        # Use grey for both Long and Short as requested
+                        return 'color: #6c757d; font-weight: bold'
 
-                    st.dataframe(h_df.style.map(color_signal, subset=['Signal']),
+                    st.dataframe(h_df.style.map(color_signal, subset=['Pos']),
                                  use_container_width=True,
                                  hide_index=True)
                 else:
@@ -788,6 +803,7 @@ def main():
         )
         st.link_button("🚀 Open Chartink on Browser",
                        "https://chartink.com/screener/multi-year-breakout")
+
 
 if __name__ == "__main__":
     main()

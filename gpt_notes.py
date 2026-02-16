@@ -5,6 +5,7 @@ from datetime import datetime
 
 
 class GPTNotesDB:
+
     def __init__(self, db_config: dict):
         if "dsn" in db_config:
             self.conn = psycopg2.connect(db_config["dsn"])
@@ -42,7 +43,7 @@ class GPTNotesDB:
         with self.conn.cursor(cursor_factory=RealDictCursor) as cur:
             cur.execute(
                 "SELECT * FROM gpt_notes WHERE stock_symbol=%s ORDER BY updated_at DESC",
-                (symbol,))
+                (symbol, ))
             return cur.fetchall()
 
     def add_note(self, symbol, note):
@@ -61,7 +62,7 @@ class GPTNotesDB:
 
     def delete_note(self, note_id):
         with self.conn.cursor() as cur:
-            cur.execute("DELETE FROM gpt_notes WHERE id=%s", (note_id,))
+            cur.execute("DELETE FROM gpt_notes WHERE id=%s", (note_id, ))
             self.conn.commit()
 
 
@@ -69,16 +70,20 @@ class GPTNotesDB:
 # Streamlit Page UI Component
 # ---------------------------------------------------------
 class GPTNotesUI:
+
     def __init__(self, db: GPTNotesDB):
         self.db = db
 
     def page(self, symbol: str = ""):
         st.subheader("🧠 GPT Analysis Notes")
-        
-        # Search bar
-        search_query = st.text_input("🔍 Search Notes", placeholder="Search symbol or content...", key="notes_search")
 
-        tab1, tab2 = st.tabs(["📄 View Notes", "✍ Add / Edit"])
+        # Search bar
+        search_query = st.text_input("🔍 Search Notes",
+                                     placeholder="Search symbol or content...",
+                                     key="notes_search")
+
+        #tab1, tab2 = st.tabs(["📄 View Notes", "✍ Add / Edit"])
+        tab2, tab1 = st.tabs(["✍ Add / Edit", "📄 View All Notes"])
 
         # ---------------- VIEW TAB ----------------
         with tab1:
@@ -88,14 +93,14 @@ class GPTNotesUI:
                 st.info("No notes found.")
 
             for n in notes:
-                with st.container(border=True):
-                    st.markdown(f"### 📌 {n['stock_symbol']}")
+                with st.expander(f"📌 {n['stock_symbol']}", expanded=False):
                     st.markdown(
-                        f"<pre style='white-space:pre-wrap;font-family:monospace'>{n['note']}</pre>",
-                        unsafe_allow_html=True
+                        f"<div style='white-space:pre-wrap;font-family:monospace;padding:10px;background-color:#0e1117;border-radius:5px;'>{n['note']}</div>",
+                        unsafe_allow_html=True)
+
+                    st.caption(
+                        f"Last updated: {n['updated_at'].strftime('%d %b %Y, %I:%M %p')}"
                     )
-                    
-                    st.caption(f"Last updated: {n['updated_at'].strftime('%d %b %Y, %I:%M %p')}")
 
                     col1, col2 = st.columns(2)
 
@@ -113,32 +118,37 @@ class GPTNotesUI:
         with tab2:
             edit_id = st.session_state.get("edit_id", None)
             default_text = st.session_state.get("edit_text", "")
-            default_symbol = st.session_state.get("edit_symbol", symbol if symbol else "")
+            default_symbol = st.session_state.get("edit_symbol",
+                                                  symbol if symbol else "")
 
-            target_symbol = st.text_input("Stock Symbol", value=default_symbol, key="note_target_symbol").upper().strip()
+            target_symbol = st.text_input(
+                "Stock Symbol", value=default_symbol,
+                key="note_target_symbol").upper().strip()
 
-            text = st.text_area(
-                "Paste GPT analysis",
-                value=default_text,
-                height=400,
-                key=f"note_area"
-            )
+            text = st.text_area("Type your Analysis Notes",
+                                value=default_text,
+                                height=670,
+                                key="note_area")
 
-            col1, col2 = st.columns(2)
+            col1, col2, col3 = st.columns([1, 1, 1])
 
             # SAVE NEW
             if edit_id is None:
-                if col1.button("💾 Save", key=f"save_new"):
+                if col1.button("💾 Save", key="save_new"):
                     if text.strip() and target_symbol:
                         self.db.add_note(target_symbol, text)
                         st.success("Saved")
                         st.rerun()
                     elif not target_symbol:
                         st.warning("Please enter a stock symbol")
+                
+                if col2.button("🧹 Clear", key="clear_new"):
+                    st.session_state.edit_text = ""
+                    st.rerun()
 
             # UPDATE EXISTING
             else:
-                if col1.button("✅ Update", key=f"update_note"):
+                if col1.button("✅ Update", key="update_note"):
                     if text.strip() and target_symbol:
                         with self.db.conn.cursor() as cur:
                             cur.execute(
@@ -151,7 +161,11 @@ class GPTNotesUI:
                         st.success("Updated")
                         st.rerun()
 
-                if col2.button("Cancel", key=f"cancel_edit"):
+                if col2.button("🧹 Clear", key="clear_edit"):
+                    st.session_state.edit_text = ""
+                    st.rerun()
+
+                if col3.button("Cancel", key="cancel_edit"):
                     st.session_state.edit_id = None
                     st.session_state.edit_text = ""
                     st.session_state.edit_symbol = ""

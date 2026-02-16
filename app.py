@@ -721,8 +721,9 @@ def main():
                         # Save to history
                         try:
                             conn = get_db_connection()
-                            save_stock_history(full_symbol, position_text,
-                                               conn)
+                            # Save actual signal (BUY/SELL) if it exists, otherwise save position
+                            final_signal = latest_signal if latest_signal != "NEUTRAL" else position_text
+                            save_stock_history(full_symbol, final_signal, conn)
                         except Exception as db_err:
                             st.sidebar.error(f"History log failed: {db_err}")
 
@@ -749,7 +750,7 @@ def main():
 
         if notes_ui:
             notes_ui.page(
-                st.session_state.get('symbol_to_analyze', 'ENGINERSIN'))
+                st.session_state.get('symbol_to_analyze', ''))
 
     with main_tab4:
         st.subheader("📜 Search History")
@@ -758,12 +759,12 @@ def main():
             history = get_stock_history(conn)
             if history:
                 h_df = pd.DataFrame(
-                    history, columns=["Symbol", "Pos", "Date Checked"])
+                    history, columns=["Symbol", "Signal", "Date Checked"])
 
                 # Ensure we have data
                 if not h_df.empty:
                     # Filter out NEUTRAL if it exists
-                    h_df = h_df[h_df["Pos"] != "NEUTRAL"]
+                    h_df = h_df[h_df["Signal"] != "NEUTRAL"]
 
                     # Format timestamp here
                     h_df["Date Checked"] = pd.to_datetime(
@@ -771,10 +772,15 @@ def main():
 
                     # Format signal with colors
                     def color_signal(val):
-                        # Use grey for both Long and Short as requested
-                        return 'color: #6c757d; font-weight: bold'
+                        if val == 'BUY':
+                            return 'color: green; font-weight: bold'
+                        elif val == 'SELL':
+                            return 'color: red; font-weight: bold'
+                        else:
+                            # Use grey for Long/Short as requested
+                            return 'color: #6c757d; font-weight: bold'
 
-                    st.dataframe(h_df.style.map(color_signal, subset=['Pos']),
+                    st.dataframe(h_df.style.map(color_signal, subset=['Signal']),
                                  use_container_width=True,
                                  hide_index=True)
                 else:

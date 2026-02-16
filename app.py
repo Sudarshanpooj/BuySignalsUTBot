@@ -700,7 +700,7 @@ def main():
                     # Export & Signals
                     sig_col1, sig_col2 = st.columns([2, 1])
                     with sig_col1:
-                        recent_data = analyzed_data.tail(12)
+                        recent_data = analyzed_data.tail(9)
                         buy_sig = recent_data[recent_data['Buy'] == True]
                         sell_sig = recent_data[recent_data['Sell'] == True]
 

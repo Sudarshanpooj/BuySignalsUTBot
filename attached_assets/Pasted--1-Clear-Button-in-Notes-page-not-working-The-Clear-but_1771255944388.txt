@@ -1,0 +1,85 @@
+
+1) Clear Button in Notes page not working
+The Clear button updates st.session_state.edit_text, but the text area widget isn’t bound to that key, so its displayed value doesn’t change. Streamlit widgets only reflect changes made to session state when they are created with the same key.
+Therefore, the clear logic runs correctly, but the UI doesn’t update because the text area is using its own internal state instead of st.session_state.edit_text.
+
+2) Decrease the font size of Notes in View All Notes (current size -2) , Keep the fontsize of Title intact
+
+3) Review and Resolve any kind of bug available in Entering Signal Column ( BUY, SELL , Long, Short )
+
+4) Integrate the below code such It will go to a New WebPage from the current Page using Provided Button "Fundamental" and show the view, Resolve any bugs/issues/bottlenecks in the code
+
+import yfinance as yf
+import pandas as pd
+import matplotlib.pyplot as plt
+
+# Define the stock ticker
+ticker = "MAYURUNIQ.NS"
+stock = yf.Ticker(ticker)
+
+# Fetch company info
+company_info = stock.info
+company_name = company_info.get('longName', 'N/A')
+print(f"{ticker[:-3]} : {company_name}")
+
+# Fetch and reverse quarterly financials for chronological order
+financials = stock.quarterly_financials.iloc[:, :5].iloc[:, ::-1]  # Reverse column order
+plt.style.use('ggplot')  # Modern style
+
+try:
+    # Process financial data
+    gross_revenue = pd.to_numeric(financials.loc['Total Revenue'], errors='coerce')
+    net_revenue = pd.to_numeric(financials.loc['Net Income'], errors='coerce')
+    ebitda = pd.to_numeric(financials.loc['EBITDA'], errors='coerce')
+
+    # Convert to Crores (INR)
+    gross_revenue = gross_revenue / 1e7
+    ebitda = ebitda / 1e7
+    net_revenue = net_revenue / 1e7
+
+    # Calculate margins
+    ebitda_margin = (ebitda / gross_revenue * 100).round(2)
+    pat_margin = (net_revenue / gross_revenue * 100).round(2)
+
+    # Create visualization
+    fig, ax = plt.subplots(2, 2, figsize=(16, 12))
+    fig.suptitle(f'{company_name} Quarterly Performance', fontsize=18, y=1.02)
+
+    # Plot metrics in chronological order
+    gross_revenue.plot.bar(ax=ax[0,0], color='#1f77b4', title='Gross Revenue (₹ Cr.)', edgecolor='black')
+    ebitda.plot.bar(ax=ax[0,1], color='#ff7f0e', title='EBITDA (₹ Cr.)', edgecolor='white')  #orange color
+    net_revenue.plot.bar(ax=ax[1,0], color='#2ca02c', title='Net Profit (₹ Cr.)', edgecolor='red')
+    
+    # Plot margins with dual labels
+    margin_df = pd.DataFrame({'EBITDA Margin': ebitda_margin, 'PAT Margin': pat_margin})
+    margin_df.plot.bar(ax=ax[1,1], color=['#9467bd', '#d62728'], title='Margins (%)', edgecolor='pink')
+
+    # Formatting
+    dates = [d.strftime('%b-%Y') for d in gross_revenue.index]
+    for i, a in enumerate(ax.flatten()):
+        a.set_xticklabels(dates, rotation=0, ha='center', fontsize=12.5)
+        a.grid(axis='y', linestyle='--', alpha=0.7)
+        for container in a.containers:
+            if i == 3:  # Margins chart (4th subplot)
+                labels = [f'{val:.1f}%' for val in container.datavalues]  # Format as percentages
+                a.bar_label(container, labels=labels, padding=2, fontsize=12.5, color='black', fontweight='bold')
+            else:
+                a.bar_label(container, fmt='%.1f', padding=2, fontsize=12.6, color='black', fontweight='bold')
+    
+    # Adjust layout for better spacing
+    plt.tight_layout()
+    plt.subplots_adjust(hspace=0.4, wspace=0.3)
+    plt.show()
+
+except KeyError as e:
+    print(f"Missing Financial Data: {e}")
+
+# Valuation Ratios (unchanged)
+pe_ratio = company_info.get('trailingPE', 'N/A')
+pb_ratio = company_info.get('priceToBook', 'N/A')
+promoter_holding = company_info.get('heldPercentInsiders', 0) * 100
+
+print("\nValuation Ratios:")
+print(f"P/E Ratio: {pe_ratio}")
+print(f"P/B Ratio: {pb_ratio}")
+print(f"Promoter Holding: {round(promoter_holding, 2)}%")

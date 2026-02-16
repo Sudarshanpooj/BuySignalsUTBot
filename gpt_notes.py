@@ -125,9 +125,9 @@ class GPTNotesUI:
                 "Stock Symbol", value=default_symbol,
                 key="note_target_symbol").upper().strip()
 
-            text = st.text_area("Type your Analysis Notes",
+            text = st.text_area("Note your Analysis Here",
                                 value=default_text,
-                                height=670,
+                                height=480,
                                 key="note_area")
 
             col1, col2, col3 = st.columns([1, 1, 1])
@@ -141,7 +141,7 @@ class GPTNotesUI:
                         st.rerun()
                     elif not target_symbol:
                         st.warning("Please enter a stock symbol")
-                
+
                 if col2.button("🧹 Clear", key="clear_new"):
                     st.session_state.edit_text = ""
                     st.rerun()

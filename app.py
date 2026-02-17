@@ -1,6 +1,5 @@
 import streamlit as st
 import pandas as pd
-import matplotlib.pyplot as plt
 import yfinance as yf
 import numpy as np
 if not hasattr(np, "NaN"):
@@ -11,8 +10,8 @@ from datetime import date, datetime, timedelta
 import time
 import requests
 import io
-import base64
-import streamlit.components.v1 as components
+#import base64
+#import streamlit.components.v1 as components
 import psycopg2
 import os
 from gpt_notes import GPTNotesDB, GPTNotesUI
@@ -274,15 +273,17 @@ def render_screener_tab():
                                          help="Number of stocks to display")
 
     st.sidebar.markdown("---")
-    st.sidebar.markdown("### 📈 About Screener")
+    st.sidebar.markdown("### 📈   About Screener")
     st.sidebar.info(
         "Find stocks showing strong long-term momentum and liquidity. It "
         "selects shares with high monthly RSI, positive MACD, sufficient"
         " price, volume, and market value. It also checks if recent MACD "
         " values are breaking above their highest level from the past 35 "
-        "months, signaling potential bullish strength.")
+        "months, signaling potential bullish strength."
+        " \n\n\n"
+        " ~Sudarshan Poojary")
 
-    with st.spinner("🔍Scanning stocks..."):
+    with st.spinner("🔍 Scanning stocks..."):
         stock_data = fetch_screener_data()
 
     if not stock_data.empty:
@@ -566,7 +567,7 @@ def create_ema_chart(data, symbol):
 def main():
     # Initialize session state for symbol if not exists
     if 'symbol_to_analyze' not in st.session_state:
-        st.session_state['symbol_to_analyze'] = "SYNCOMF"
+        st.session_state['symbol_to_analyze'] = "PRECWIRE"
     if 'suffix_to_use' not in st.session_state:
         st.session_state['suffix_to_use'] = ".NS"
 
@@ -664,16 +665,17 @@ def main():
                     price_change_pct = round(
                         (price_change / analyzed_data["Close"].iloc[-2]) * 100,
                         2)
-                    
+
                     # Fetch company info for name
                     try:
                         stock_info_obj = yf.Ticker(full_symbol)
-                        company_name = stock_info_obj.info.get('longName', 'N/A')
+                        company_name = stock_info_obj.info.get(
+                            'longName', 'N/A')
                     except Exception:
                         company_name = "N/A"
-                    
+
                     st.markdown(f"### {company_name}")
-                    
+
                     PE = get_company_info(full_symbol)
                     latest_position = analyzed_data["Position"].iloc[-1]
                     position_text = "Long" if latest_position == 1 else "Short" if latest_position == -1 else "Neutral"
@@ -749,8 +751,7 @@ def main():
     ############################################################
 
         if notes_ui:
-            notes_ui.page(
-                st.session_state.get('symbol_to_analyze', ''))
+            notes_ui.page(st.session_state.get('symbol_to_analyze', ''))
 
     with main_tab4:
         st.subheader("📜 Search History")
@@ -764,7 +765,7 @@ def main():
                 # Ensure we have data
                 if not h_df.empty:
                     # Filter out NEUTRAL if it exists
-                    h_df = h_df[h_df["Signal"] != "NEUTRAL"]
+                    #h_df = h_df[h_df["Signal"] != "NEUTRAL"]
 
                     # Format timestamp here
                     h_df["Date Checked"] = pd.to_datetime(
@@ -776,11 +777,15 @@ def main():
                             return 'color: green; font-weight: bold'
                         elif val == 'SELL':
                             return 'color: red; font-weight: bold'
+                        elif val == 'LONG':
+                            return 'color: #6fd06f;'  # light green, no bold
+                        elif val == 'SHORT':
+                            return 'color: #ff7f7f;'  # light red,  no bold
                         else:
-                            # Use grey for Long/Short as requested
-                            return 'color: #6c757d; font-weight: bold'
+                            return 'color: #6c757d;'
 
-                    st.dataframe(h_df.style.map(color_signal, subset=['Signal']),
+                    st.dataframe(h_df.style.map(color_signal,
+                                                subset=['Signal']),
                                  use_container_width=True,
                                  hide_index=True)
                 else:

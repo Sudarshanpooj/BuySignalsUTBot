@@ -564,7 +564,111 @@ def create_ema_chart(data, symbol):
     return fig
 
 
+def render_fundamental_page():
+    st.markdown('<p class="title-font">📊 Fundamental Analysis</p>', unsafe_allow_html=True)
+    symbol = st.session_state.get('symbol_to_analyze', 'MAYURUNIQ')
+    suffix = st.session_state.get('suffix_to_use', '.NS')
+    
+    full_symbol = symbol
+    if suffix != "None" and not symbol.endswith(suffix):
+        full_symbol = f"{symbol}{suffix}"
+    
+    if st.button("⬅ Back to Dashboard"):
+        st.session_state.page = 'dashboard'
+        st.rerun()
+        
+    try:
+        stock = yf.Ticker(full_symbol)
+        company_info = stock.info
+        company_name = company_info.get('longName', 'N/A')
+        
+        st.subheader(f"{full_symbol[:-3]} : {company_name}")
+        
+        # Valuation Ratios
+        pe_ratio = company_info.get('trailingPE', 'N/A')
+        pb_ratio = company_info.get('priceToBook', 'N/A')
+        promoter_holding = company_info.get('heldPercentInsiders', 0) * 100
+        
+        v_col1, v_col2, v_col3 = st.columns(3)
+        v_col1.metric("P/E Ratio", pe_ratio)
+        v_col2.metric("P/B Ratio", pb_ratio)
+        v_col3.metric("Promoter Holding", f"{round(promoter_holding, 2)}%")
+        
+        # Financials
+        financials = stock.quarterly_financials
+        if financials is not None and not financials.empty:
+            financials = financials.iloc[:, :5].iloc[:, ::-1] # Reverse column order
+            
+            # Process financial data
+            gross_revenue = pd.to_numeric(financials.loc['Total Revenue'], errors='coerce')
+            net_revenue = pd.to_numeric(financials.loc['Net Income'], errors='coerce')
+            
+            # Try to find EBITDA, sometimes it might be under a different name or missing
+            if 'EBITDA' in financials.index:
+                ebitda = pd.to_numeric(financials.loc['EBITDA'], errors='coerce')
+            else:
+                # Fallback if EBITDA is missing
+                st.warning("EBITDA data not found in quarterly financials.")
+                ebitda = pd.Series([0]*len(gross_revenue), index=gross_revenue.index)
+
+            # Convert to Crores (INR)
+            gross_revenue_cr = gross_revenue / 1e7
+            ebitda_cr = ebitda / 1e7
+            net_revenue_cr = net_revenue / 1e7
+
+            # Calculate margins
+            ebitda_margin = (ebitda_cr / gross_revenue_cr * 100).round(2)
+            pat_margin = (net_revenue_cr / gross_revenue_cr * 100).round(2)
+
+            # Create visualization
+            fig, ax = plt.subplots(2, 2, figsize=(16, 12))
+            fig.patch.set_facecolor('#0e1117')
+            for a in ax.flatten():
+                a.set_facecolor('#0e1117')
+                a.tick_params(colors='white')
+                a.title.set_color('white')
+                a.xaxis.label.set_color('white')
+                a.yaxis.label.set_color('white')
+
+            plt.style.use('ggplot')
+
+            # Plot metrics
+            gross_revenue_cr.plot.bar(ax=ax[0,0], color='#1f77b4', title='Gross Revenue (₹ Cr.)', edgecolor='black')
+            ebitda_cr.plot.bar(ax=ax[0,1], color='#ff7f0e', title='EBITDA (₹ Cr.)', edgecolor='white')
+            net_revenue_cr.plot.bar(ax=ax[1,0], color='#2ca02c', title='Net Profit (₹ Cr.)', edgecolor='red')
+            
+            # Plot margins
+            margin_df = pd.DataFrame({'EBITDA Margin': ebitda_margin, 'PAT Margin': pat_margin})
+            margin_df.plot.bar(ax=ax[1,1], color=['#9467bd', '#d62728'], title='Margins (%)', edgecolor='pink')
+
+            # Formatting
+            dates = [d.strftime('%b-%Y') if hasattr(d, 'strftime') else str(d) for d in gross_revenue.index]
+            for i, a in enumerate(ax.flatten()):
+                a.set_xticklabels(dates, rotation=0, ha='center', fontsize=10)
+                a.grid(axis='y', linestyle='--', alpha=0.3)
+                for container in a.containers:
+                    if i == 3:  # Margins chart
+                        labels = [f'{val:.1f}%' for val in container.datavalues]
+                        a.bar_label(container, labels=labels, padding=2, fontsize=10, color='white', fontweight='bold')
+                    else:
+                        a.bar_label(container, fmt='%.1f', padding=2, fontsize=10, color='white', fontweight='bold')
+            
+            plt.tight_layout()
+            st.pyplot(fig)
+        else:
+            st.error("No quarterly financial data available for this stock.")
+            
+    except Exception as e:
+        st.error(f"Error fetching fundamental data: {e}")
+
 def main():
+    if 'page' not in st.session_state:
+        st.session_state.page = 'dashboard'
+        
+    if st.session_state.page == 'fundamental':
+        render_fundamental_page()
+        return
+
     # Initialize session state for symbol if not exists
     if 'symbol_to_analyze' not in st.session_state:
         st.session_state['symbol_to_analyze'] = "PRECWIRE"
@@ -587,11 +691,31 @@ def main():
             # Stock symbol input and suffix selector side-by-side
             sub_col1, sub_col2 = st.columns([2, 1])
             with sub_col1:
-                symbol_input = st.text_input(
+                # Fetch screened stocks for drop-down
+                screened_stocks = []
+                try:
+                    stock_data = fetch_screener_data()
+                    if not stock_data.empty and 'nsecode' in stock_data.columns:
+                        screened_stocks = stock_data['nsecode'].tolist()
+                except:
+                    pass
+                
+                # Combine current symbol with screened stocks for the dropdown
+                current_sym = st.session_state.get('symbol_to_analyze', "PRECWIRE")
+                dropdown_options = sorted(list(set([current_sym] + screened_stocks)))
+                
+                symbol_input = st.selectbox(
                     "Sym",
-                    value=st.session_state['symbol_to_analyze'],
-                    placeholder="Stock Code",
-                    key="symbol_text_input").upper().strip()
+                    options=dropdown_options,
+                    index=dropdown_options.index(current_sym) if current_sym in dropdown_options else 0,
+                    key="symbol_selectbox").upper().strip()
+                
+                # Manual entry option if needed (compact approach using a text input below or just allow typing in selectbox if supported by newer streamlit, but for reliability we'll use a text input in an expander)
+                with st.expander("Manual Entry"):
+                    manual_sym = st.text_input("Type Code", value=symbol_input, key="manual_symbol_input").upper().strip()
+                    if manual_sym != symbol_input:
+                        symbol_input = manual_sym
+
             with sub_col2:
                 extension = st.selectbox(
                     "Ext",
@@ -632,12 +756,18 @@ def main():
                                      value=datetime.now() + timedelta(days=1),
                                      max_value=datetime.now() +
                                      timedelta(days=1))
+        
+        # Add Analyze button separately or in a column if needed
+        run_btn = st.sidebar.button("Analyze Stock", type="primary")
 
         with filter_col5:
-            st.write("")  # vertical alignment
-            run_btn = st.button("Analyze", type="primary")
+            st.write("")
+            st.write("")
+            if st.button("📊 Fundamental"):
+                st.session_state.page = 'fundamental'
+                st.rerun()
 
-        # Advanced Settings
+        # Update session state from widgets
         with st.expander("Advanced Settings"):
             adv_col1, adv_col2 = st.columns(2)
             with adv_col1:
@@ -723,9 +853,15 @@ def main():
                         # Save to history
                         try:
                             conn = get_db_connection()
-                            # Save actual signal (BUY/SELL) if it exists, otherwise save position
-                            final_signal = latest_signal if latest_signal != "NEUTRAL" else position_text
-                            save_stock_history(full_symbol, final_signal, conn)
+                            # Logic: If it's a new Buy/Sell signal, save that. 
+                            # If it's just a continuing position (Long/Short), save the Position.
+                            # "Neutral" is avoided as requested.
+                            
+                            # Determine what to save
+                            if latest_signal in ["BUY", "SELL"]:
+                                save_stock_history(full_symbol, latest_signal, conn)
+                            elif position_text in ["Long", "Short"]:
+                                save_stock_history(full_symbol, position_text, conn)
                         except Exception as db_err:
                             st.sidebar.error(f"History log failed: {db_err}")
 

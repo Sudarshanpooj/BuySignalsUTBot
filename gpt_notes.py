@@ -95,7 +95,7 @@ class GPTNotesUI:
             for n in notes:
                 with st.expander(f"📌 {n['stock_symbol']}", expanded=False):
                     st.markdown(
-                        f"<div style='white-space:pre-wrap;font-family:monospace;padding:10px;background-color:#0e1117;border-radius:5px;'>{n['note']}</div>",
+                        f"<div style='white-space:pre-wrap;font-family:monospace;padding:10px;background-color:#0e1117;border-radius:5px;font-size:0.85em;'>{n['note']}</div>",
                         unsafe_allow_html=True)
 
                     st.caption(
@@ -126,9 +126,12 @@ class GPTNotesUI:
                 key="note_target_symbol").upper().strip()
 
             text = st.text_area("Note your Analysis Here",
-                                value=default_text,
+                                value=st.session_state.get("edit_text", ""),
                                 height=480,
-                                key="note_area")
+                                key="note_area_widget")
+
+            # Update session state whenever the text area changes
+            st.session_state.edit_text = text
 
             col1, col2, col3 = st.columns([1, 1, 1])
 
@@ -137,6 +140,7 @@ class GPTNotesUI:
                 if col1.button("💾 Save", key="save_new"):
                     if text.strip() and target_symbol:
                         self.db.add_note(target_symbol, text)
+                        st.session_state.edit_text = "" # Clear after save
                         st.success("Saved")
                         st.rerun()
                     elif not target_symbol:

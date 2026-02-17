@@ -95,7 +95,7 @@ class GPTNotesUI:
             for n in notes:
                 with st.expander(f"📌 {n['stock_symbol']}", expanded=False):
                     st.markdown(
-                        f"<div style='white-space:pre-wrap;font-family:monospace;padding:10px;background-color:#0e1117;border-radius:5px;font-size:0.85em;'>{n['note']}</div>",
+                        f"<div style='white-space:pre-wrap;font-family:monospace;padding:10px;background-color:#0e1117;border-radius:5px;font-size:0.7em;'>{n['note']}</div>",
                         unsafe_allow_html=True)
 
                     st.caption(

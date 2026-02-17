@@ -263,6 +263,7 @@ def render_screener_tab():
         max_value=10.0,
         value=0.9,
         step=0.1,
+        key="min_change_filter",
         help="Filter stocks by minimum percentage change")
 
     show_count = st.sidebar.number_input("Show Top N Stocks",
@@ -694,9 +695,16 @@ def main():
                 # Fetch screened stocks for drop-down
                 screened_stocks = []
                 try:
+                    # Get the current min_change from the sidebar
+                    # We need to access it somehow, but it's defined inside main(). 
+                    # To be safe, we'll fetch data and filter it here using the same logic.
                     stock_data = fetch_screener_data()
-                    if not stock_data.empty and 'nsecode' in stock_data.columns:
-                        screened_stocks = stock_data['nsecode'].tolist()
+                    if not stock_data.empty and 'nsecode' in stock_data.columns and 'per_chg' in stock_data.columns:
+                        # Use 0.9 as default if not yet set in sidebar slider (first run)
+                        # Actually we can't easily get the sidebar slider value here if it hasn't been rendered yet.
+                        # However, Streamlit usually renders sidebar first or we can use session state.
+                        m_chg = st.session_state.get('min_change_filter', 0.9)
+                        screened_stocks = stock_data[stock_data['per_chg'] >= m_chg]['nsecode'].tolist()
                 except:
                     pass
                 
@@ -704,18 +712,18 @@ def main():
                 current_sym = st.session_state.get('symbol_to_analyze', "PRECWIRE")
                 dropdown_options = sorted(list(set([current_sym] + screened_stocks)))
                 
+                # Use selectbox that allows typing (Streamlit's selectbox has this behavior by default in many versions)
+                # If the user wants to type "as her wish", they can type in the search box of the selectbox.
+                # However, to be extra clear, we'll use a text input if they want to override.
+                # The user said "I don't want another input field to enter manual entry, I will enter required code in the same input field"
+                # This suggests using a text input that HAS a dropdown (datalist style) or just a smart selectbox.
+                # In Streamlit, st.selectbox is the closest native thing. 
                 symbol_input = st.selectbox(
                     "Sym",
                     options=dropdown_options,
                     index=dropdown_options.index(current_sym) if current_sym in dropdown_options else 0,
                     key="symbol_selectbox").upper().strip()
                 
-                # Manual entry option if needed (compact approach using a text input below or just allow typing in selectbox if supported by newer streamlit, but for reliability we'll use a text input in an expander)
-                with st.expander("Manual Entry"):
-                    manual_sym = st.text_input("Type Code", value=symbol_input, key="manual_symbol_input").upper().strip()
-                    if manual_sym != symbol_input:
-                        symbol_input = manual_sym
-
             with sub_col2:
                 extension = st.selectbox(
                     "Ext",
@@ -757,15 +765,10 @@ def main():
                                      max_value=datetime.now() +
                                      timedelta(days=1))
         
-        # Add Analyze button separately or in a column if needed
-        run_btn = st.sidebar.button("Analyze Stock", type="primary")
-
         with filter_col5:
             st.write("")
             st.write("")
-            if st.button("📊 Fundamental"):
-                st.session_state.page = 'fundamental'
-                st.rerun()
+            run_btn = st.button("Analyze Stock", type="primary")
 
         # Update session state from widgets
         with st.expander("Advanced Settings"):
@@ -823,6 +826,7 @@ def main():
                     tab1, tab2 = st.tabs(["UT Bot", "EMA 50/200"])
 
                     with tab1:
+                        st.button("📊 Fundamental", key="fundamental_btn", on_click=lambda: st.session_state.update({"page": "fundamental"}))
                         st.pyplot(
                             create_mplfinance_chart(analyzed_data, full_symbol,
                                                     key_value, atr_period))

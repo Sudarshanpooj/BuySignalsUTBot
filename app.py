@@ -673,7 +673,7 @@ def main():
 
     # Initialize session state for symbol if not exists
     if 'symbol_to_analyze' not in st.session_state:
-        st.session_state['symbol_to_analyze'] = "PRECWIRE"
+        st.session_state['symbol_to_analyze'] = ""
     if 'suffix_to_use' not in st.session_state:
         st.session_state['suffix_to_use'] = ".NS"
 
@@ -710,7 +710,7 @@ def main():
                     pass
                 
                 # Combine current symbol with screened stocks for the dropdown
-                current_sym = st.session_state.get('symbol_to_analyze', "PRECWIRE")
+                current_sym = st.session_state.get('symbol_to_analyze', "")
                 dropdown_options = sorted(list(set([current_sym] + screened_stocks)))
                 
                 # Use selectbox that allows typing (Streamlit's selectbox has this behavior by default in many versions)
@@ -769,7 +769,7 @@ def main():
         with filter_col5:
             st.write("")
             st.write("")
-            run_btn = st.button("Analyze Stock", type="primary")
+            run_btn = st.button(" Analyze ", type="primary")
 
         # Update session state from widgets
         with st.expander("Advanced Settings"):

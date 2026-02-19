@@ -1,5 +1,6 @@
 import streamlit as st
 import psycopg2
+import re
 from psycopg2.extras import RealDictCursor
 from datetime import datetime
 
@@ -47,17 +48,29 @@ class GPTNotesDB:
             return cur.fetchall()
 
     def add_note(self, symbol, note):
+        # Extract rating like "Overall: 6.5/10"
+        rating_match = re.search(r"Overall:\s*([\d.]+/10)", note)
+        if rating_match:
+            rating = rating_match.group(1)
+            symbol = f"{symbol} {rating}"
+
         with self.conn.cursor() as cur:
             cur.execute(
                 "INSERT INTO gpt_notes (stock_symbol,note) VALUES (%s,%s)",
                 (symbol, note))
             self.conn.commit()
 
-    def update_note(self, note_id, note):
+    def update_note(self, note_id, note, symbol):
+        # Extract rating like "Overall: 6.5/10"
+        rating_match = re.search(r"Overall:\s*([\d.]+/10)", note)
+        if rating_match:
+            rating = rating_match.group(1)
+            symbol = f"{symbol} {rating}"
+
         with self.conn.cursor() as cur:
             cur.execute(
-                "UPDATE gpt_notes SET note=%s, updated_at=%s WHERE id=%s",
-                (note, datetime.now(), note_id))
+                "UPDATE gpt_notes SET note=%s, stock_symbol=%s, updated_at=%s WHERE id=%s",
+                (note, symbol, datetime.now(), note_id))
             self.conn.commit()
 
     def delete_note(self, note_id):
@@ -95,7 +108,7 @@ class GPTNotesUI:
             for n in notes:
                 with st.expander(f"📌 {n['stock_symbol']}", expanded=False):
                     st.markdown(
-                        f"<div style='white-space:pre-wrap;font-family:monospace;padding:10px;background-color:#0e1117;border-radius:5px;font-size:0.7em;'>{n['note']}</div>",
+                        f"<div style='white-space:pre-wrap;font-family:monospace;padding:10px;background-color:#0e1117;border-radius:5px;font-size:0.5em;'>{n['note']}</div>",
                         unsafe_allow_html=True)
 
                     st.caption(
@@ -154,11 +167,7 @@ class GPTNotesUI:
             else:
                 if col1.button("✅ Update", key="update_note"):
                     if text.strip() and target_symbol:
-                        with self.db.conn.cursor() as cur:
-                            cur.execute(
-                                "UPDATE gpt_notes SET note=%s, stock_symbol=%s, updated_at=%s WHERE id=%s",
-                                (text, target_symbol, datetime.now(), edit_id))
-                            self.db.conn.commit()
+                        self.db.update_note(edit_id, text, target_symbol)
                         st.session_state.edit_id = None
                         st.session_state.edit_text = ""
                         st.session_state.edit_symbol = ""

@@ -39,10 +39,10 @@ st.markdown("""
         margin-bottom: 0.5rem;
     }
     [data-testid="stMetricValue"] {
-        font-size: 20px !important;
+        font-size: 22px !important;
     }
     .price-change-font {
-        font-size: 20px !important;
+        font-size: 22px !important;
         font-weight: bold;
     }
     [data-testid="stMetricLabel"] {
@@ -721,7 +721,6 @@ def main():
                     tab1, tab2 = st.tabs(["UT Bot", "EMA 50/200"])
 
                     with tab1:
-                        st.button("📊 Fundamental", key="fundamental_btn", on_click=lambda: st.session_state.update({"page": "fundamental"}))
                         st.pyplot(
                             create_mplfinance_chart(analyzed_data, full_symbol,
                                                     key_value, atr_period))

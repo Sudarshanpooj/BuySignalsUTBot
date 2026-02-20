@@ -88,13 +88,13 @@ class GPTNotesUI:
         self.db = db
 
     def page(self, symbol: str = ""):
-        st.markdown("""
+        st.components.v1.html("""
 <style>
 #scrollTopBtn {
     display: none;
     position: fixed;
-    bottom: 40px;   /* change position */
-    right: 30px;    /* change position */
+    bottom: 40px;
+    right: 30px;
     z-index: 9999;
     font-size: 18px;
     border: none;
@@ -105,7 +105,6 @@ class GPTNotesUI:
     padding: 12px 15px;
     border-radius: 12px;
     box-shadow: 0 4px 10px rgba(0,0,0,0.25);
-    transition: opacity 0.3s;
 }
 #scrollTopBtn:hover {
     background-color: #374151;
@@ -116,9 +115,9 @@ class GPTNotesUI:
 
 <script>
 // Show button after scroll
-window.onscroll = function() {
+window.parent.onscroll = function() {
     let btn = document.getElementById("scrollTopBtn");
-    if (document.body.scrollTop > 200 || document.documentElement.scrollTop > 200) {
+    if (window.parent.pageYOffset > 200) {
         btn.style.display = "block";
     } else {
         btn.style.display = "none";
@@ -127,10 +126,10 @@ window.onscroll = function() {
 
 // Scroll to top smoothly
 function topFunction() {
-    window.scrollTo({top: 0, behavior: 'smooth'});
+    window.parent.scrollTo({top: 0, behavior: 'smooth'});
 }
 </script>
-""", unsafe_allow_html=True)
+""", height=0)
         st.subheader("🧠 GPT Analysis Notes")
 
         # Search bar

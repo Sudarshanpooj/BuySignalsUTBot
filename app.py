@@ -20,8 +20,8 @@ from gpt_notes import GPTNotesDB, GPTNotesUI
 # ... (rest of imports)
 
 # Set page configuration
-st.set_page_config(page_title="UT Bot Stock Analysis",
-                   page_icon="📈",
+st.set_page_config(page_title="UT BoStock Analysis",
+                   page_icon="💹",
                    layout="wide",
                    initial_sidebar_state="collapsed")
 
@@ -183,13 +183,13 @@ def save_stock_history(symbol, signal, conn):
                     date_checked = EXCLUDED.date_checked;
             """, (clean_symbol, signal.upper()))
 
-            # 4️⃣ Keep only latest 50 records
+            # 4️⃣ Keep only latest 100 records
             cur.execute("""
                 DELETE FROM StockHistory
                 WHERE symbol NOT IN (
                     SELECT symbol FROM StockHistory
                     ORDER BY date_checked DESC
-                    LIMIT 100
+                    LIMIT 300
                 );
             """)
 
@@ -266,7 +266,7 @@ def render_screener_tab():
         "Minimum Change (%)",
         min_value=0.0,
         max_value=10.0,
-        value=0.9,
+        value=0.3,
         step=0.1,
         key="min_change_filter",
         help="Filter stocks by minimum percentage change")
@@ -279,7 +279,7 @@ def render_screener_tab():
                                          help="Number of stocks to display")
 
     st.sidebar.markdown("---")
-    st.sidebar.markdown("### 📈   About Screener")
+    st.sidebar.markdown("### 🪙   About Screener")
     st.sidebar.info(
         "Find stocks showing strong long-term momentum and liquidity. It "
         "selects shares with high monthly RSI, positive MACD, sufficient"
@@ -311,19 +311,19 @@ def render_screener_tab():
                     col1, col2, col3, col4 = st.columns(4)
 
                     with col1:
-                        st.metric("📊 Total Stocks",
+                        st.metric(" 📊 Total Stocks",
                                   len(filtered_stocks),
                                   delta=None)
 
                     with col2:
                         avg_change = filtered_stocks['per_chg'].mean()
-                        st.metric("📈 Avg Change",
+                        st.metric(" 📈 Avg Change",
                                   f"{avg_change:.2f}%",
                                   delta=f"+{avg_change:.2f}%")
 
                     with col3:
                         max_change = filtered_stocks['per_chg'].max()
-                        st.metric("🚀 Top Gainer",
+                        st.metric(" 🔝 Top Gainer",
                                   f"{max_change:.2f}%",
                                   delta=f"+{max_change:.2f}%")
 
@@ -613,7 +613,7 @@ def main():
                     if st.session_state.quick_select != "-- Screened Stocks --":
                         st.session_state.symbol_input_key = st.session_state.quick_select
 
-                symbol_input = st.text_input("Sym", value=current_sym, key="symbol_input_key").upper().strip()
+                symbol_input = st.text_input("Sym", value=current_sym, placeholder="Stock Code", key="symbol_input_key").upper().strip()
                 
                 if screened_stocks:
                     st.selectbox("Quick Select", ["-- Screened Stocks --"] + sorted(screened_stocks), 

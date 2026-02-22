@@ -20,7 +20,7 @@ from gpt_notes import GPTNotesDB, GPTNotesUI
 # ... (rest of imports)
 
 # Set page configuration
-st.set_page_config(page_title="UT BoStock Analysis",
+st.set_page_config(page_title="Stock Analysis",
                    page_icon="💹",
                    layout="wide",
                    initial_sidebar_state="collapsed")

@@ -597,12 +597,15 @@ def main():
             sub_col1, sub_col2 = st.columns([2, 1])
             with sub_col1:
                 # Fetch screened stocks for drop-down
-                screened_stocks = []
+                screened_stocks_data = []
                 try:
                     stock_data = fetch_screener_data()
                     if not stock_data.empty and 'nsecode' in stock_data.columns and 'per_chg' in stock_data.columns:
                         m_chg = st.session_state.get('min_change_filter', 0.9)
-                        screened_stocks = stock_data[stock_data['per_chg'] >= m_chg]['nsecode'].tolist()
+                        # Filter by minimum change and sort by per_chg descending
+                        df_filtered = stock_data[stock_data['per_chg'] >= m_chg].sort_values('per_chg', ascending=False)
+                        # Create labels with percentage for clarity
+                        screened_stocks_data = [(row['nsecode'], f"{row['nsecode']} ({row['per_chg']:.2f}%)") for _, row in df_filtered.iterrows()]
                 except:
                     pass
                 
@@ -611,12 +614,15 @@ def main():
                 # Update text input when dropdown selection changes
                 def on_select_change():
                     if st.session_state.quick_select != "-- Screened Stocks --":
-                        st.session_state.symbol_input_key = st.session_state.quick_select
+                        # Extract the symbol from the selection (it's the first word)
+                        selected_sym = st.session_state.quick_select.split(" ")[0]
+                        st.session_state.symbol_input_key = selected_sym
 
                 symbol_input = st.text_input("Sym", value=current_sym, placeholder="Stock Code", key="symbol_input_key").upper().strip()
                 
-                if screened_stocks:
-                    st.selectbox("Quick Select", ["-- Screened Stocks --"] + sorted(screened_stocks), 
+                if screened_stocks_data:
+                    options = ["-- Screened Stocks --"] + [item[1] for item in screened_stocks_data]
+                    st.selectbox("Quick Select", options, 
                                  key="quick_select", label_visibility="collapsed", on_change=on_select_change)
                 
             with sub_col2:

@@ -219,60 +219,6 @@ def get_matching_stocks(conn):
     Performs an inner join on symbols from gpt_notes and stockhistory.
     Filters out symbols where the signal is SELL or SHORT.
     """
-    try:
-        with conn.cursor(cursor_factory=RealDictCursor) as cur:
-            # First, delete records from StockHistory if signal is SELL or SHORT 
-            # (as requested: "delete that symbol record's if any existing stock signal gets changed to 'SELL' or 'SHORT'")
-            cur.execute("DELETE FROM StockHistory WHERE latest_signal IN ('SELL', 'SHORT')")
-            conn.commit()
-
-            # Now perform the join. 
-            # Note: gpt_notes symbols might have rating appended like "SYMBOL 8.5/10"
-            # We need to extract the base symbol for the join.
-            query = """
-                SELECT 
-                    n.stock_symbol as original_symbol,
-                    h.latest_signal as signal
-                FROM gpt_notes n
-                INNER JOIN StockHistory h ON 
-                    (SPLIT_PART(n.stock_symbol, ' ', 1) = h.symbol)
-                WHERE h.latest_signal NOT IN ('SELL', 'SHORT')
-            """
-            cur.execute(query)
-            rows = cur.fetchall()
-            
-            results = []
-            for row in rows:
-                full_sym = row['original_symbol']
-                # Extract base symbol and score
-                base_symbol = full_sym.split(' ')[0]
-                score = "N/A"
-                score_match = re.search(r"([\d.]+/10)", full_sym)
-                if score_match:
-                    score = score_match.group(1)
-                
-                # Fetch PE ratio
-                pe = get_company_info(base_symbol + ".NS")
-                if pe == "N/A":
-                    pe = get_company_info(base_symbol + ".BO")
-                
-                results.append({
-                    "Stock Symbol": base_symbol,
-                    "Score (n/10)": score,
-                    "Signal": row['signal'],
-                    "PE": pe if pe != "N/A" else None
-                })
-            return results
-    except Exception as e:
-        print(f"Matching Stocks Error: {e}")
-        return []
-
-
-def get_matching_stocks(conn):
-    """
-    Performs an inner join on symbols from gpt_notes and stockhistory.
-    Filters out symbols where the signal is SELL or SHORT.
-    """
     from psycopg2.extras import RealDictCursor
     try:
         with conn.cursor(cursor_factory=RealDictCursor) as cur:
@@ -902,72 +848,71 @@ def main():
         if notes_ui:
             notes_ui.page(st.session_state.get('symbol_to_analyze', ''))
 
-    with main_tab4:
-        st.subheader("📜 Search History")
-        try:
-            conn = get_db_connection()
-            history = get_stock_history(conn)
-            if history:
-                h_df = pd.DataFrame(
-                    history, columns=["Symbol", "Signal", "Date Checked"])
+        with main_tab4:
+            st.subheader("📜 Search History")
+            try:
+                conn = get_db_connection()
+                history = get_stock_history(conn)
+                if history:
+                    h_df = pd.DataFrame(
+                        history, columns=["Symbol", "Signal", "Date Checked"])
 
-                # Ensure we have data
-                if not h_df.empty:
-                    # Filter out NEUTRAL if it exists
-                    #h_df = h_df[h_df["Signal"] != "NEUTRAL"]
+                    # Ensure we have data
+                    if not h_df.empty:
+                        # Filter out NEUTRAL if it exists
+                        #h_df = h_df[h_df["Signal"] != "NEUTRAL"]
 
-                    # Format timestamp here
-                    h_df["Date Checked"] = pd.to_datetime(
-                        h_df["Date Checked"]).dt.strftime("%d %b %I:%M %p")
+                        # Format timestamp here
+                        h_df["Date Checked"] = pd.to_datetime(
+                            h_df["Date Checked"]).dt.strftime("%d %b %I:%M %p")
 
-                    # Format signal with colors
-                    def color_signal(val):
-                        if val == 'BUY':
-                            return 'color: green; font-weight: bold'
-                        elif val == 'SELL':
-                            return 'color: red; font-weight: bold'
-                        elif val == 'LONG':
-                            return 'color: #6fd06f;'  # light green, no bold
-                        elif val == 'SHORT':
-                            return 'color: #ff7f7f;'  # light red,  no bold
-                        else:
-                            return 'color: #6c757d;'
+                        # Format signal with colors
+                        def color_signal(val):
+                            if val == 'BUY':
+                                return 'color: green; font-weight: bold'
+                            elif val == 'SELL':
+                                return 'color: red; font-weight: bold'
+                            elif val == 'LONG':
+                                return 'color: #6fd06f;'  # light green, no bold
+                            elif val == 'SHORT':
+                                return 'color: #ff7f7f;'  # light red,  no bold
+                            else:
+                                return 'color: #6c757d;'
 
-                    st.dataframe(h_df.style.map(color_signal,
-                                                subset=['Signal']),
-                                 use_container_width=True,
-                                 hide_index=True)
+                        st.dataframe(h_df.style.map(color_signal,
+                                                    subset=['Signal']),
+                                     use_container_width=True,
+                                     hide_index=True)
+                    else:
+                        st.info("No history records found.")
                 else:
-                    st.info("No history records found.")
-            else:
-                st.info(
-                    "No history yet. Analyze some stocks to see them here!")
-        except Exception as e:
-            st.error(f"Could not load history: {e}")
+                    st.info(
+                        "No history yet. Analyze some stocks to see them here!")
+            except Exception as e:
+                st.error(f"Could not load history: {e}")
 
-        # --- New Matching Table ---
-        st.markdown("---")
-        st.subheader("🎯 Position Matches (Notes & History)")
-        try:
-            conn = get_db_connection()
-            matching_stocks = get_matching_stocks(conn)
-            if matching_stocks:
-                match_df = pd.DataFrame(matching_stocks)
-                
-                def color_match_signal(val):
-                    if val in ["BUY", "LONG"]:
-                        return 'color: #28a745; font-weight: bold'
-                    return ''
+            # --- New Matching Table ---
+            st.markdown("---")
+            st.subheader("🎯 Position Matches (Notes & History)")
+            try:
+                matching_stocks = get_matching_stocks(conn)
+                if matching_stocks:
+                    match_df = pd.DataFrame(matching_stocks)
+                    
+                    def color_match_signal(val):
+                        if val in ["BUY", "LONG"]:
+                            return 'color: #28a745; font-weight: bold'
+                        return ''
 
-                st.dataframe(
-                    match_df.style.map(color_match_signal, subset=["Signal"]),
-                    use_container_width=True,
-                    hide_index=True
-                )
-            else:
-                st.info("No matching symbols with active BUY/LONG signals found in both Notes and History.")
-        except Exception as e:
-            st.error(f"Could not load matching stocks: {e}")
+                    st.dataframe(
+                        match_df.style.map(color_match_signal, subset=["Signal"]),
+                        use_container_width=True,
+                        hide_index=True
+                    )
+                else:
+                    st.info("No matching symbols with active BUY/LONG signals found in both Notes and History.")
+            except Exception as e:
+                st.error(f"Could not load matching stocks: {e}")
 
     # Move links into specific tabs
     with main_tab1:

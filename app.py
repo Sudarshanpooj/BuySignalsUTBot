@@ -11,6 +11,7 @@ from datetime import date, datetime, timedelta
 import time
 import requests
 import io
+import re
 #import base64
 #import streamlit.components.v1 as components
 import psycopg2
@@ -210,6 +211,114 @@ def get_stock_history(conn):
     except Exception as e:
         conn.rollback()
         print(f"Fetch History Error: {e}")
+        return []
+
+
+def get_matching_stocks(conn):
+    """
+    Performs an inner join on symbols from gpt_notes and stockhistory.
+    Filters out symbols where the signal is SELL or SHORT.
+    """
+    try:
+        with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            # First, delete records from StockHistory if signal is SELL or SHORT 
+            # (as requested: "delete that symbol record's if any existing stock signal gets changed to 'SELL' or 'SHORT'")
+            cur.execute("DELETE FROM StockHistory WHERE latest_signal IN ('SELL', 'SHORT')")
+            conn.commit()
+
+            # Now perform the join. 
+            # Note: gpt_notes symbols might have rating appended like "SYMBOL 8.5/10"
+            # We need to extract the base symbol for the join.
+            query = """
+                SELECT 
+                    n.stock_symbol as original_symbol,
+                    h.latest_signal as signal
+                FROM gpt_notes n
+                INNER JOIN StockHistory h ON 
+                    (SPLIT_PART(n.stock_symbol, ' ', 1) = h.symbol)
+                WHERE h.latest_signal NOT IN ('SELL', 'SHORT')
+            """
+            cur.execute(query)
+            rows = cur.fetchall()
+            
+            results = []
+            for row in rows:
+                full_sym = row['original_symbol']
+                # Extract base symbol and score
+                base_symbol = full_sym.split(' ')[0]
+                score = "N/A"
+                score_match = re.search(r"([\d.]+/10)", full_sym)
+                if score_match:
+                    score = score_match.group(1)
+                
+                # Fetch PE ratio
+                pe = get_company_info(base_symbol + ".NS")
+                if pe == "N/A":
+                    pe = get_company_info(base_symbol + ".BO")
+                
+                results.append({
+                    "Stock Symbol": base_symbol,
+                    "Score (n/10)": score,
+                    "Signal": row['signal'],
+                    "PE": pe if pe != "N/A" else None
+                })
+            return results
+    except Exception as e:
+        print(f"Matching Stocks Error: {e}")
+        return []
+
+
+def get_matching_stocks(conn):
+    """
+    Performs an inner join on symbols from gpt_notes and stockhistory.
+    Filters out symbols where the signal is SELL or SHORT.
+    """
+    from psycopg2.extras import RealDictCursor
+    try:
+        with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            # First, delete records from StockHistory if signal is SELL or SHORT 
+            # (as requested: "delete that symbol record's if any existing stock signal gets changed to 'SELL' or 'SHORT'")
+            cur.execute("DELETE FROM StockHistory WHERE latest_signal IN ('SELL', 'SHORT')")
+            conn.commit()
+
+            # Now perform the join. 
+            # Note: gpt_notes symbols might have rating appended like "SYMBOL 8.5/10"
+            query = """
+                SELECT 
+                    n.stock_symbol as original_symbol,
+                    h.latest_signal as signal
+                FROM gpt_notes n
+                INNER JOIN StockHistory h ON 
+                    (SPLIT_PART(n.stock_symbol, ' ', 1) = h.symbol)
+                WHERE h.latest_signal NOT IN ('SELL', 'SHORT')
+            """
+            cur.execute(query)
+            rows = cur.fetchall()
+            
+            results = []
+            for row in rows:
+                full_sym = row['original_symbol']
+                # Extract base symbol and score
+                base_symbol = full_sym.split(' ')[0]
+                score = "N/A"
+                score_match = re.search(r"([\d.]+/10)", full_sym)
+                if score_match:
+                    score = score_match.group(1)
+                
+                # Fetch PE ratio
+                pe = get_company_info(base_symbol + ".NS")
+                if pe == "N/A":
+                    pe = get_company_info(base_symbol + ".BO")
+                
+                results.append({
+                    "Stock Symbol": base_symbol,
+                    "Score (n/10)": score,
+                    "Signal": row['signal'],
+                    "PE": pe if pe != "N/A" else None
+                })
+            return results
+    except Exception as e:
+        print(f"Matching Stocks Error: {e}")
         return []
 
 
@@ -736,7 +845,7 @@ def main():
                     # Export & Signals
                     sig_col1, sig_col2 = st.columns([2, 1])
                     with sig_col1:
-                        recent_data = analyzed_data.tail(9)
+                        recent_data = analyzed_data.tail(13)
                         buy_sig = recent_data[recent_data['Buy'] == True]
                         sell_sig = recent_data[recent_data['Sell'] == True]
 
@@ -835,6 +944,30 @@ def main():
                     "No history yet. Analyze some stocks to see them here!")
         except Exception as e:
             st.error(f"Could not load history: {e}")
+
+        # --- New Matching Table ---
+        st.markdown("---")
+        st.subheader("🎯 Position Matches (Notes & History)")
+        try:
+            conn = get_db_connection()
+            matching_stocks = get_matching_stocks(conn)
+            if matching_stocks:
+                match_df = pd.DataFrame(matching_stocks)
+                
+                def color_match_signal(val):
+                    if val in ["BUY", "LONG"]:
+                        return 'color: #28a745; font-weight: bold'
+                    return ''
+
+                st.dataframe(
+                    match_df.style.map(color_match_signal, subset=["Signal"]),
+                    use_container_width=True,
+                    hide_index=True
+                )
+            else:
+                st.info("No matching symbols with active BUY/LONG signals found in both Notes and History.")
+        except Exception as e:
+            st.error(f"Could not load matching stocks: {e}")
 
     # Move links into specific tabs
     with main_tab1:

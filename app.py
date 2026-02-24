@@ -222,13 +222,6 @@ def get_matching_stocks(conn):
     from psycopg2.extras import RealDictCursor
     try:
         with conn.cursor(cursor_factory=RealDictCursor) as cur:
-            # First, delete records from StockHistory if signal is SELL or SHORT
-            # (as requested: "delete that symbol record's if any existing stock signal gets changed to 'SELL' or 'SHORT'")
-            cur.execute(
-                "DELETE FROM StockHistory WHERE latest_signal IN ('SELL', 'SHORT')"
-            )
-            conn.commit()
-
             # Now perform the join.
             # Note: gpt_notes symbols might have rating appended like "SYMBOL 8.5/10"
             query = """

@@ -190,7 +190,7 @@ def save_stock_history(symbol, signal, conn):
                 WHERE symbol NOT IN (
                     SELECT symbol FROM StockHistory
                     ORDER BY date_checked DESC
-                    LIMIT 300
+                    LIMIT 150
                 );
             """)
 
@@ -222,12 +222,14 @@ def get_matching_stocks(conn):
     from psycopg2.extras import RealDictCursor
     try:
         with conn.cursor(cursor_factory=RealDictCursor) as cur:
-            # First, delete records from StockHistory if signal is SELL or SHORT 
+            # First, delete records from StockHistory if signal is SELL or SHORT
             # (as requested: "delete that symbol record's if any existing stock signal gets changed to 'SELL' or 'SHORT'")
-            cur.execute("DELETE FROM StockHistory WHERE latest_signal IN ('SELL', 'SHORT')")
+            cur.execute(
+                "DELETE FROM StockHistory WHERE latest_signal IN ('SELL', 'SHORT')"
+            )
             conn.commit()
 
-            # Now perform the join. 
+            # Now perform the join.
             # Note: gpt_notes symbols might have rating appended like "SYMBOL 8.5/10"
             query = """
                 SELECT 
@@ -240,28 +242,40 @@ def get_matching_stocks(conn):
             """
             cur.execute(query)
             rows = cur.fetchall()
-            
+
             results = []
             for row in rows:
                 full_sym = row['original_symbol']
-                # Extract base symbol and score
+                # Extract base symbol
                 base_symbol = full_sym.split(' ')[0]
-                score = "N/A"
-                score_match = re.search(r"([\d.]+/10)", full_sym)
+                
+                # Extract score as a number
+                score_val = 0.0
+                score_match = re.search(r"([\d.]+)/10", full_sym)
                 if score_match:
-                    score = score_match.group(1)
+                    try:
+                        score_val = float(score_match.group(1))
+                    except ValueError:
+                        score_val = 0.0
                 
                 # Fetch PE ratio
                 pe = get_company_info(base_symbol + ".NS")
                 if pe == "N/A":
                     pe = get_company_info(base_symbol + ".BO")
                 
+                pe_rounded = None
+                if isinstance(pe, (int, float)):
+                    pe_rounded = round(float(pe), 1)
+                
                 results.append({
                     "Stock Symbol": base_symbol,
-                    "Score (n/10)": score,
+                    "Score": score_val,
                     "Signal": row['signal'],
-                    "PE": pe if pe != "N/A" else None
+                    "PE": pe_rounded
                 })
+            
+            # Sort by Score descending
+            results.sort(key=lambda x: x['Score'], reverse=True)
             return results
     except Exception as e:
         print(f"Matching Stocks Error: {e}")
@@ -628,7 +642,7 @@ def create_ema_chart(data, symbol):
 def main():
     if 'page' not in st.session_state:
         st.session_state.page = 'dashboard'
-        
+
     # Initialize session state for symbol if not exists
     if 'symbol_to_analyze' not in st.session_state:
         st.session_state['symbol_to_analyze'] = ""
@@ -658,28 +672,45 @@ def main():
                     if not stock_data.empty and 'nsecode' in stock_data.columns and 'per_chg' in stock_data.columns:
                         m_chg = st.session_state.get('min_change_filter', 0.9)
                         # Filter by minimum change and sort by per_chg descending
-                        df_filtered = stock_data[stock_data['per_chg'] >= m_chg].sort_values('per_chg', ascending=False)
+                        df_filtered = stock_data[stock_data['per_chg'] >=
+                                                 m_chg].sort_values(
+                                                     'per_chg',
+                                                     ascending=False)
                         # Create labels with percentage for clarity
-                        screened_stocks_data = [(row['nsecode'], f"{row['nsecode']} ({row['per_chg']:.2f}%)") for _, row in df_filtered.iterrows()]
+                        screened_stocks_data = [
+                            (row['nsecode'],
+                             f"{row['nsecode']} ({row['per_chg']:.2f}%)")
+                            for _, row in df_filtered.iterrows()
+                        ]
                 except:
                     pass
-                
-                current_sym = st.session_state.get('symbol_to_analyze', "PRECWIRE")
-                
+
+                current_sym = st.session_state.get('symbol_to_analyze',
+                                                   "PRECWIRE")
+
                 # Update text input when dropdown selection changes
                 def on_select_change():
                     if st.session_state.quick_select != "-- Screened Stocks --":
                         # Extract the symbol from the selection (it's the first word)
-                        selected_sym = st.session_state.quick_select.split(" ")[0]
+                        selected_sym = st.session_state.quick_select.split(
+                            " ")[0]
                         st.session_state.symbol_input_key = selected_sym
 
-                symbol_input = st.text_input("Sym", value=current_sym, placeholder="Stock Code", key="symbol_input_key").upper().strip()
-                
+                symbol_input = st.text_input(
+                    "Sym",
+                    value=current_sym,
+                    placeholder="Stock Code",
+                    key="symbol_input_key").upper().strip()
+
                 if screened_stocks_data:
-                    options = ["-- Screened Stocks --"] + [item[1] for item in screened_stocks_data]
-                    st.selectbox("Quick Select", options, 
-                                 key="quick_select", label_visibility="collapsed", on_change=on_select_change)
-                
+                    options = ["-- Screened Stocks --"
+                               ] + [item[1] for item in screened_stocks_data]
+                    st.selectbox("Quick Select",
+                                 options,
+                                 key="quick_select",
+                                 label_visibility="collapsed",
+                                 on_change=on_select_change)
+
             with sub_col2:
                 extension = st.selectbox(
                     "Ext",
@@ -720,7 +751,7 @@ def main():
                                      value=datetime.now() + timedelta(days=1),
                                      max_value=datetime.now() +
                                      timedelta(days=1))
-        
+
         with filter_col5:
             st.write("")
             st.write("")
@@ -812,15 +843,17 @@ def main():
                         # Save to history
                         try:
                             conn = get_db_connection()
-                            # Logic: If it's a new Buy/Sell signal, save that. 
+                            # Logic: If it's a new Buy/Sell signal, save that.
                             # If it's just a continuing position (Long/Short), save the Position.
                             # "Neutral" is avoided as requested.
-                            
+
                             # Determine what to save
                             if latest_signal in ["BUY", "SELL"]:
-                                save_stock_history(full_symbol, latest_signal, conn)
+                                save_stock_history(full_symbol, latest_signal,
+                                                   conn)
                             elif position_text in ["Long", "Short"]:
-                                save_stock_history(full_symbol, position_text, conn)
+                                save_stock_history(full_symbol, position_text,
+                                                   conn)
                         except Exception as db_err:
                             st.sidebar.error(f"History log failed: {db_err}")
 
@@ -887,7 +920,8 @@ def main():
                         st.info("No history records found.")
                 else:
                     st.info(
-                        "No history yet. Analyze some stocks to see them here!")
+                        "No history yet. Analyze some stocks to see them here!"
+                    )
             except Exception as e:
                 st.error(f"Could not load history: {e}")
 
@@ -898,19 +932,20 @@ def main():
                 matching_stocks = get_matching_stocks(conn)
                 if matching_stocks:
                     match_df = pd.DataFrame(matching_stocks)
-                    
+
                     def color_match_signal(val):
                         if val in ["BUY", "LONG"]:
                             return 'color: #28a745; font-weight: bold'
                         return ''
 
-                    st.dataframe(
-                        match_df.style.map(color_match_signal, subset=["Signal"]),
-                        use_container_width=True,
-                        hide_index=True
-                    )
+                    st.dataframe(match_df.style.map(color_match_signal,
+                                                    subset=["Signal"]),
+                                 use_container_width=True,
+                                 hide_index=True)
                 else:
-                    st.info("No matching symbols with active BUY/LONG signals found in both Notes and History.")
+                    st.info(
+                        "No matching symbols with active BUY/LONG signals found in both Notes and History."
+                    )
             except Exception as e:
                 st.error(f"Could not load matching stocks: {e}")
 

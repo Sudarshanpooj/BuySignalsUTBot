@@ -259,12 +259,33 @@ def get_matching_stocks(conn):
                 pe_rounded = None
                 if isinstance(pe, (int, float)):
                     pe_rounded = round(float(pe), 1)
+
+                # Fetch Market Cap and Sector
+                market_cap = "N/A"
+                sector = "N/A"
+                try:
+                    ticker = yf.Ticker(base_symbol + ".NS")
+                    info = ticker.info
+                    if not info or 'marketCap' not in info:
+                        ticker = yf.Ticker(base_symbol + ".BO")
+                        info = ticker.info
+                    
+                    if info:
+                        mc = info.get('marketCap')
+                        if mc:
+                            # Convert to Crores (10^7)
+                            market_cap = f"{mc / 10000000:.1f} Cr"
+                        sector = info.get('sector', 'N/A')
+                except:
+                    pass
                 
                 results.append({
                     "Stock Symbol": base_symbol,
                     "Score": score_val,
                     "Signal": row['signal'],
-                    "PE": pe_rounded
+                    "PE": pe_rounded,
+                    "Market Cap": market_cap,
+                    "Sector": sector
                 })
             
             # Sort by Score descending
@@ -275,7 +296,7 @@ def get_matching_stocks(conn):
         return []
 
 
-@st.cache_data(ttl=180)
+@st.cache_data(ttl=420)
 def fetch_screener_data():
     """Fetch stock data from Chartink with caching for 5 minutes"""
     base_url = "https://chartink.com/screener"
@@ -926,6 +947,12 @@ def main():
                 if matching_stocks:
                     match_df = pd.DataFrame(matching_stocks)
 
+                    # Format Score and PE to 1 decimal place without extra zeros
+                    if 'Score' in match_df.columns:
+                        match_df['Score'] = match_df['Score'].apply(lambda x: f"{x:.1f}" if isinstance(x, (int, float)) else x)
+                    if 'PE' in match_df.columns:
+                        match_df['PE'] = match_df['PE'].apply(lambda x: f"{x:.1f}" if isinstance(x, (int, float)) else x)
+
                     def color_match_signal(val):
                         if val in ["BUY", "LONG"]:
                             return 'color: #28a745; font-weight: bold'
@@ -937,7 +964,7 @@ def main():
                                  hide_index=True)
                 else:
                     st.info(
-                        "No matching symbols with active BUY/LONG signals found in both Notes and History."
+                        "No matching symbols with BUY signals in both Notes & History."
                     )
             except Exception as e:
                 st.error(f"Could not load matching stocks: {e}")

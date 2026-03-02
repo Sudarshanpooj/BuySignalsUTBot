@@ -107,7 +107,7 @@ class GPTNotesUI:
         self.db = db
 
     @st.cache_data(ttl=300)
-    def get_live_data(self, symbol):
+    def get_live_data(_self, symbol):
         try:
             base_sym = symbol.split(' ')[0]
             for suffix in ['.NS', '.BO']:

@@ -580,8 +580,8 @@ def create_interactive_chart(data, symbol, key_value, atr_period):
     
     # Create subplots: Price and Volume
     fig = make_subplots(rows=2, cols=1, shared_xaxes=True, 
-                         vertical_spacing=0.03, subplot_titles=(f'{symbol} UT Bot', 'Volume'), 
-                         row_width=[0.2, 0.7])
+                         vertical_spacing=0.05, 
+                         row_width=[0.3, 0.7])
 
     # Candlestick
     fig.add_trace(go.Candlestick(x=df['Date'],
@@ -591,36 +591,43 @@ def create_interactive_chart(data, symbol, key_value, atr_period):
                 close=df['Close'],
                 name='Price'), row=1, col=1)
 
-    # UT Bot Trailing Stop
+    # UT Bot Trailing Stop - Increased visibility
     fig.add_trace(go.Scatter(x=df['Date'], y=df['xATRTrailingStop'],
-                line=dict(color='black', width=1),
+                line=dict(color='white', width=1.5, dash='dot'),
                 name='ATR Trailing Stop'), row=1, col=1)
 
-    # Buy Signals
-    buy_signals = df[df['Buy']]
-    fig.add_trace(go.Scatter(x=buy_signals['Date'], y=buy_signals['Buy_Signal'],
+    # Buy Signals - Offset for visibility
+    buy_signals = df[df['Buy']].copy()
+    buy_signals['Display_Price'] = buy_signals['Low'] * 0.98
+    fig.add_trace(go.Scatter(x=buy_signals['Date'], y=buy_signals['Display_Price'],
                 mode='markers',
-                marker=dict(symbol='triangle-up', size=12, color='green'),
+                marker=dict(symbol='triangle-up', size=14, color='#00ff00', line=dict(width=1, color='white')),
                 name='Buy Signal'), row=1, col=1)
 
-    # Sell Signals
-    sell_signals = df[df['Sell']]
-    fig.add_trace(go.Scatter(x=sell_signals['Date'], y=sell_signals['Sell_Signal'],
+    # Sell Signals - Offset for visibility
+    sell_signals = df[df['Sell']].copy()
+    sell_signals['Display_Price'] = sell_signals['High'] * 1.02
+    fig.add_trace(go.Scatter(x=sell_signals['Date'], y=sell_signals['Display_Price'],
                 mode='markers',
-                marker=dict(symbol='triangle-down', size=12, color='red'),
+                marker=dict(symbol='triangle-down', size=14, color='#ff0000', line=dict(width=1, color='white')),
                 name='Sell Signal'), row=1, col=1)
 
-    # Volume
-    colors = ['green' if df['Close'].iloc[i] >= df['Open'].iloc[i] else 'red' for i in range(len(df))]
-    fig.add_trace(go.Bar(x=df['Date'], y=df['Volume'], marker_color=colors, name='Volume'), row=2, col=1)
+    # Volume - Adjusted bar width and visibility
+    colors = ['#26a69a' if df['Close'].iloc[i] >= df['Open'].iloc[i] else '#ef5350' for i in range(len(df))]
+    fig.add_trace(go.Bar(x=df['Date'], y=df['Volume'], marker_color=colors, name='Volume', opacity=0.8), row=2, col=1)
 
     fig.update_layout(
+        title=dict(text=f'{symbol} UT Bot Analysis', x=0.5, font=dict(size=20)),
         xaxis_rangeslider_visible=False,
-        height=600,
+        height=700,
         template='plotly_dark',
         showlegend=True,
-        margin=dict(l=50, r=50, t=50, b=50)
+        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+        margin=dict(l=10, r=10, t=80, b=10),
+        hovermode='x unified'
     )
+    
+    fig.update_xaxes(type='date', rangebreaks=[dict(bounds=["sat", "mon"])])
     
     return fig
 
@@ -631,8 +638,8 @@ def create_interactive_ema_chart(data, symbol):
     df['EMA200'] = df['Close'].ewm(span=200, adjust=False).mean()
     
     fig = make_subplots(rows=2, cols=1, shared_xaxes=True, 
-                         vertical_spacing=0.03, subplot_titles=(f'{symbol} EMA 50/200', 'Volume'), 
-                         row_width=[0.2, 0.7])
+                         vertical_spacing=0.05,
+                         row_width=[0.3, 0.7])
 
     fig.add_trace(go.Candlestick(x=df['Date'],
                 open=df['Open'],
@@ -642,23 +649,28 @@ def create_interactive_ema_chart(data, symbol):
                 name='Price'), row=1, col=1)
 
     fig.add_trace(go.Scatter(x=df['Date'], y=df['EMA50'],
-                line=dict(color='blue', width=1.5),
+                line=dict(color='#2196f3', width=2),
                 name='EMA 50'), row=1, col=1)
 
     fig.add_trace(go.Scatter(x=df['Date'], y=df['EMA200'],
-                line=dict(color='red', width=1.5),
+                line=dict(color='#f44336', width=2),
                 name='EMA 200'), row=1, col=1)
 
-    colors = ['green' if df['Close'].iloc[i] >= df['Open'].iloc[i] else 'red' for i in range(len(df))]
-    fig.add_trace(go.Bar(x=df['Date'], y=df['Volume'], marker_color=colors, name='Volume'), row=2, col=1)
+    colors = ['#26a69a' if df['Close'].iloc[i] >= df['Open'].iloc[i] else '#ef5350' for i in range(len(df))]
+    fig.add_trace(go.Bar(x=df['Date'], y=df['Volume'], marker_color=colors, name='Volume', opacity=0.8), row=2, col=1)
 
     fig.update_layout(
+        title=dict(text=f'{symbol} EMA 50/200 Analysis', x=0.5, font=dict(size=20)),
         xaxis_rangeslider_visible=False,
-        height=600,
+        height=700,
         template='plotly_dark',
         showlegend=True,
-        margin=dict(l=50, r=50, t=50, b=50)
+        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+        margin=dict(l=10, r=10, t=80, b=10),
+        hovermode='x unified'
     )
+    
+    fig.update_xaxes(type='date', rangebreaks=[dict(bounds=["sat", "mon"])])
     
     return fig
 

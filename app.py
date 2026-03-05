@@ -241,7 +241,7 @@ def get_matching_stocks(conn):
                 full_sym = row['original_symbol']
                 # Extract base symbol
                 base_symbol = full_sym.split(' ')[0]
-                
+
                 # Extract score as a number
                 score_val = 0.0
                 score_match = re.search(r"([\d.]+)/10", full_sym)
@@ -250,12 +250,12 @@ def get_matching_stocks(conn):
                         score_val = float(score_match.group(1))
                     except ValueError:
                         score_val = 0.0
-                
+
                 # Fetch PE ratio
                 pe = get_company_info(base_symbol + ".NS")
                 if pe == "N/A":
                     pe = get_company_info(base_symbol + ".BO")
-                
+
                 pe_rounded = None
                 if isinstance(pe, (int, float)):
                     pe_rounded = round(float(pe), 1)
@@ -269,7 +269,7 @@ def get_matching_stocks(conn):
                     if not info or 'marketCap' not in info:
                         ticker = yf.Ticker(base_symbol + ".BO")
                         info = ticker.info
-                    
+
                     if info:
                         mc = info.get('marketCap')
                         if mc:
@@ -278,7 +278,7 @@ def get_matching_stocks(conn):
                         sector = info.get('sector', 'N/A')
                 except:
                     pass
-                
+
                 results.append({
                     "Stock Symbol": base_symbol,
                     "Score": score_val,
@@ -287,7 +287,7 @@ def get_matching_stocks(conn):
                     "Market Cap": market_cap,
                     "Sector": sector
                 })
-            
+
             # Sort by Score descending
             results.sort(key=lambda x: x['Score'], reverse=True)
             return results
@@ -571,87 +571,134 @@ def get_company_info(symbol):
         return "N/A"
 
 
-def create_mplfinance_chart(data, symbol, key_value, atr_period):
-    chart_data = data.copy()
-    chart_data['Date'] = pd.to_datetime(chart_data['Date'])
-    chart_data.set_index('Date', inplace=True)
-    ap0 = [
-        mpf.make_addplot(chart_data['xATRTrailingStop'],
-                         color='black',
-                         width=0.65)
-    ]
-    ap0.append(
-        mpf.make_addplot(chart_data['Buy_Signal'],
-                         type='scatter',
-                         markersize=90,
-                         marker='^',
-                         color='green'))
-    ap0.append(
-        mpf.make_addplot(chart_data['Sell_Signal'],
-                         type='scatter',
-                         markersize=90,
-                         marker='v',
-                         color='red'))
-    current_price = round(chart_data["Close"].iloc[-1], 2)
-    PE = get_company_info(symbol)
-    my_style = mpf.make_mpf_style(base_mpf_style='charles',
-                                  rc={
-                                      'font.size': 10,
-                                      'axes.titlesize': 12
-                                  })
-    fig, axes = mpf.plot(chart_data,
-                         type='candle',
-                         style=my_style,
-                         addplot=ap0,
-                         ylabel='Price',
-                         figsize=(12, 7),
-                         volume=True,
-                         returnfig=True,
-                         warn_too_much_data=10000)
+import plotly.graph_objects as go
+from plotly.subplots import make_subplots
 
-    fig.text(0.5,
-             0.96,
-             f"{symbol[:-3]} — ₹{current_price}",
-             ha='center',
-             fontsize=17,
-             fontweight='bold')
-    fig.text(0.5,
-             0.925,
-             f"PE {PE} | Key {key_value} | ATR {atr_period} ",
-             ha='center',
-             fontsize=12.5,
-             color='gray')
+def create_interactive_chart(data, symbol, key_value, atr_period):
+    df = data.copy()
+    df['Date'] = pd.to_datetime(df['Date'])
+    
+    # Create subplots: Price and Volume
+    fig = make_subplots(rows=2, cols=1, shared_xaxes=True, 
+                         vertical_spacing=0.03, subplot_titles=(f'{symbol} UT Bot', 'Volume'), 
+                         row_width=[0.2, 0.7])
+
+    # Candlestick
+    fig.add_trace(go.Candlestick(x=df['Date'],
+                open=df['Open'],
+                high=df['High'],
+                low=df['Low'],
+                close=df['Close'],
+                name='Price'), row=1, col=1)
+
+    # UT Bot Trailing Stop
+    fig.add_trace(go.Scatter(x=df['Date'], y=df['xATRTrailingStop'],
+                line=dict(color='black', width=1),
+                name='ATR Trailing Stop'), row=1, col=1)
+
+    # Buy Signals
+    buy_signals = df[df['Buy']]
+    fig.add_trace(go.Scatter(x=buy_signals['Date'], y=buy_signals['Buy_Signal'],
+                mode='markers',
+                marker=dict(symbol='triangle-up', size=12, color='green'),
+                name='Buy Signal'), row=1, col=1)
+
+    # Sell Signals
+    sell_signals = df[df['Sell']]
+    fig.add_trace(go.Scatter(x=sell_signals['Date'], y=sell_signals['Sell_Signal'],
+                mode='markers',
+                marker=dict(symbol='triangle-down', size=12, color='red'),
+                name='Sell Signal'), row=1, col=1)
+
+    # Volume
+    colors = ['green' if df['Close'].iloc[i] >= df['Open'].iloc[i] else 'red' for i in range(len(df))]
+    fig.add_trace(go.Bar(x=df['Date'], y=df['Volume'], marker_color=colors, name='Volume'), row=2, col=1)
+
+    fig.update_layout(
+        xaxis_rangeslider_visible=False,
+        height=600,
+        template='plotly_dark',
+        showlegend=True,
+        margin=dict(l=50, r=50, t=50, b=50)
+    )
+    
     return fig
 
+def create_interactive_ema_chart(data, symbol):
+    df = data.copy()
+    df['Date'] = pd.to_datetime(df['Date'])
+    df['EMA50'] = df['Close'].ewm(span=50, adjust=False).mean()
+    df['EMA200'] = df['Close'].ewm(span=200, adjust=False).mean()
+    
+    fig = make_subplots(rows=2, cols=1, shared_xaxes=True, 
+                         vertical_spacing=0.03, subplot_titles=(f'{symbol} EMA 50/200', 'Volume'), 
+                         row_width=[0.2, 0.7])
 
-def create_ema_chart(data, symbol):
-    chart_data = data.copy()
-    chart_data['Date'] = pd.to_datetime(chart_data['Date'])
-    chart_data.set_index('Date', inplace=True)
-    chart_data['EMA50'] = chart_data['Close'].ewm(span=50, adjust=False).mean()
-    chart_data['EMA200'] = chart_data['Close'].ewm(span=200,
-                                                   adjust=False).mean()
-    ap_ema = [
-        mpf.make_addplot(chart_data['EMA50'], color='blue', width=0.8),
-        mpf.make_addplot(chart_data['EMA200'], color='red', width=0.8)
-    ]
-    my_style = mpf.make_mpf_style(base_mpf_style='charles',
-                                  rc={
-                                      'font.size': 10,
-                                      'axes.titlesize': 12
-                                  })
-    fig, axes = mpf.plot(chart_data,
-                         type='candle',
-                         style=my_style,
-                         addplot=ap_ema,
-                         title=f'{symbol[:-3]} (50 & 200 EMA)',
-                         ylabel='Price',
-                         figsize=(12, 7),
-                         volume=True,
-                         returnfig=True,
-                         warn_too_much_data=10000)
+    fig.add_trace(go.Candlestick(x=df['Date'],
+                open=df['Open'],
+                high=df['High'],
+                low=df['Low'],
+                close=df['Close'],
+                name='Price'), row=1, col=1)
+
+    fig.add_trace(go.Scatter(x=df['Date'], y=df['EMA50'],
+                line=dict(color='blue', width=1.5),
+                name='EMA 50'), row=1, col=1)
+
+    fig.add_trace(go.Scatter(x=df['Date'], y=df['EMA200'],
+                line=dict(color='red', width=1.5),
+                name='EMA 200'), row=1, col=1)
+
+    colors = ['green' if df['Close'].iloc[i] >= df['Open'].iloc[i] else 'red' for i in range(len(df))]
+    fig.add_trace(go.Bar(x=df['Date'], y=df['Volume'], marker_color=colors, name='Volume'), row=2, col=1)
+
+    fig.update_layout(
+        xaxis_rangeslider_visible=False,
+        height=600,
+        template='plotly_dark',
+        showlegend=True,
+        margin=dict(l=50, r=50, t=50, b=50)
+    )
+    
     return fig
 
+def create_interactive_ema_chart(data, symbol):
+    df = data.copy()
+    df['Date'] = pd.to_datetime(df['Date'])
+    df['EMA50'] = df['Close'].ewm(span=50, adjust=False).mean()
+    df['EMA200'] = df['Close'].ewm(span=200, adjust=False).mean()
+    
+    fig = make_subplots(rows=2, cols=1, shared_xaxes=True, 
+                         vertical_spacing=0.03, subplot_titles=(f'{symbol} EMA 50/200', 'Volume'), 
+                         row_width=[0.2, 0.7])
+
+    fig.add_trace(go.Candlestick(x=df['Date'],
+                open=df['Open'],
+                high=df['High'],
+                low=df['Low'],
+                close=df['Close'],
+                name='Price'), row=1, col=1)
+
+    fig.add_trace(go.Scatter(x=df['Date'], y=df['EMA50'],
+                line=dict(color='blue', width=1.5),
+                name='EMA 50'), row=1, col=1)
+
+    fig.add_trace(go.Scatter(x=df['Date'], y=df['EMA200'],
+                line=dict(color='red', width=1.5),
+                name='EMA 200'), row=1, col=1)
+
+    colors = ['green' if df['Close'].iloc[i] >= df['Open'].iloc[i] else 'red' for i in range(len(df))]
+    fig.add_trace(go.Bar(x=df['Date'], y=df['Volume'], marker_color=colors, name='Volume'), row=2, col=1)
+
+    fig.update_layout(
+        xaxis_rangeslider_visible=False,
+        height=600,
+        template='plotly_dark',
+        showlegend=True,
+        margin=dict(l=50, r=50, t=50, b=50)
+    )
+    
+    return fig
 
 def main():
     if 'page' not in st.session_state:
@@ -824,14 +871,15 @@ def main():
                     m_col4.metric("Stop", f"₹{trailing_stop}")
 
                     # Tabs for analysis content
-                    tab1, tab2 = st.tabs(["UT Bot", "EMA 50/200"])
+                    tab_ut, tab_ema = st.tabs(["📊 UT Bot (Interactive)", "📈 EMA 50/200 (Interactive)"])
 
-                    with tab1:
-                        st.pyplot(
-                            create_mplfinance_chart(analyzed_data, full_symbol,
-                                                    key_value, atr_period))
-                    with tab2:
-                        st.pyplot(create_ema_chart(analyzed_data, full_symbol))
+                    with tab_ut:
+                        st.plotly_chart(create_interactive_chart(analyzed_data, full_symbol, key_value, atr_period), use_container_width=True)
+                        with st.expander("📥 Download Static Chart"):
+                            st.info("Interactive charts allow zooming and panning. To save as an image, use the camera icon in the top-right toolbar of the chart.")
+
+                    with tab_ema:
+                        st.plotly_chart(create_interactive_ema_chart(analyzed_data, full_symbol), use_container_width=True)
 
                     # Export & Signals
                     sig_col1, sig_col2 = st.columns([2, 1])
@@ -949,9 +997,13 @@ def main():
 
                     # Format Score and PE to 1 decimal place without extra zeros
                     if 'Score' in match_df.columns:
-                        match_df['Score'] = match_df['Score'].apply(lambda x: f"{x:.1f}" if isinstance(x, (int, float)) else x)
+                        match_df['Score'] = match_df['Score'].apply(
+                            lambda x: f"{x:.1f}"
+                            if isinstance(x, (int, float)) else x)
                     if 'PE' in match_df.columns:
-                        match_df['PE'] = match_df['PE'].apply(lambda x: f"{x:.1f}" if isinstance(x, (int, float)) else x)
+                        match_df['PE'] = match_df['PE'].apply(
+                            lambda x: f"{x:.1f}"
+                            if isinstance(x, (int, float)) else x)
 
                     def color_match_signal(val):
                         if val in ["BUY", "LONG"]:

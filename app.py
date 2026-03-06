@@ -594,10 +594,27 @@ def create_mplfinance_chart(data, symbol, key_value, atr_period):
                          color='red'))
     current_price = round(chart_data["Close"].iloc[-1], 2)
     PE = get_company_info(symbol)
-    my_style = mpf.make_mpf_style(base_mpf_style='charles',
+    # Updated style for better visualization (Nightclouds based)
+    my_style = mpf.make_mpf_style(base_mpf_style='nightclouds',
+                                  gridcolor='#2c2e33',
+                                  facecolor='#0e1117',
+                                  edgecolor='#2c2e33',
+                                  figcolor='#0e1117',
+                                  marketcolors=mpf.make_marketcolors(
+                                      up='#26a69a',
+                                      down='#ef5350',
+                                      edge='inherit',
+                                      wick='inherit',
+                                      volume='inherit'
+                                  ),
                                   rc={
                                       'font.size': 10,
-                                      'axes.titlesize': 12
+                                      'axes.titlesize': 12,
+                                      'axes.labelsize': 10,
+                                      'axes.edgecolor': '#2c2e33',
+                                      'axes.labelcolor': '#9ea4ad',
+                                      'xtick.color': '#9ea4ad',
+                                      'ytick.color': '#9ea4ad'
                                   })
     fig, axes = mpf.plot(chart_data,
                          type='candle',
@@ -635,10 +652,27 @@ def create_ema_chart(data, symbol):
         mpf.make_addplot(chart_data['EMA50'], color='blue', width=0.8),
         mpf.make_addplot(chart_data['EMA200'], color='red', width=0.8)
     ]
-    my_style = mpf.make_mpf_style(base_mpf_style='charles',
+    # Updated style for better visualization (Nightclouds based)
+    my_style = mpf.make_mpf_style(base_mpf_style='nightclouds',
+                                  gridcolor='#2c2e33',
+                                  facecolor='#0e1117',
+                                  edgecolor='#2c2e33',
+                                  figcolor='#0e1117',
+                                  marketcolors=mpf.make_marketcolors(
+                                      up='#26a69a',
+                                      down='#ef5350',
+                                      edge='inherit',
+                                      wick='inherit',
+                                      volume='inherit'
+                                  ),
                                   rc={
                                       'font.size': 10,
-                                      'axes.titlesize': 12
+                                      'axes.titlesize': 12,
+                                      'axes.labelsize': 10,
+                                      'axes.edgecolor': '#2c2e33',
+                                      'axes.labelcolor': '#9ea4ad',
+                                      'xtick.color': '#9ea4ad',
+                                      'ytick.color': '#9ea4ad'
                                   })
     fig, axes = mpf.plot(chart_data,
                          type='candle',

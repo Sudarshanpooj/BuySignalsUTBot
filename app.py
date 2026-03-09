@@ -112,11 +112,14 @@ def delete_from_watchlist(symbol, conn):
         print("Delete Watchlist Error:", e)
 
 
-@st.cache_resource
 def get_db_connection():
-    conn = psycopg2.connect(os.environ.get("DATABASE_URL"))
-    # Ensure table exists on startup
+    """
+    Create a fresh database connection with proper error handling.
+    Avoids cached connections that can become stale in production.
+    """
     try:
+        conn = psycopg2.connect(os.environ.get("DATABASE_URL"))
+        # Ensure table exists
         with conn.cursor() as cur:
             cur.execute("SET TIME ZONE 'Asia/Kolkata';")
             cur.execute("""
@@ -131,10 +134,10 @@ def get_db_connection():
                 ON StockHistory(date_checked DESC);
             """)
         conn.commit()
+        return conn
     except Exception as e:
-        conn.rollback()
-        print(f"Startup DB Error: {e}")
-    return conn
+        print(f"Database Connection Error: {e}")
+        raise
 
 
 def save_stock_history(symbol, signal, conn):
@@ -241,7 +244,7 @@ def get_matching_stocks(conn):
                 full_sym = row['original_symbol']
                 # Extract base symbol
                 base_symbol = full_sym.split(' ')[0]
-                
+
                 # Extract score as a number
                 score_val = 0.0
                 score_match = re.search(r"([\d.]+)/10", full_sym)
@@ -250,12 +253,12 @@ def get_matching_stocks(conn):
                         score_val = float(score_match.group(1))
                     except ValueError:
                         score_val = 0.0
-                
+
                 # Fetch PE ratio
                 pe = get_company_info(base_symbol + ".NS")
                 if pe == "N/A":
                     pe = get_company_info(base_symbol + ".BO")
-                
+
                 pe_rounded = None
                 if isinstance(pe, (int, float)):
                     pe_rounded = round(float(pe), 1)
@@ -269,7 +272,7 @@ def get_matching_stocks(conn):
                     if not info or 'marketCap' not in info:
                         ticker = yf.Ticker(base_symbol + ".BO")
                         info = ticker.info
-                    
+
                     if info:
                         mc = info.get('marketCap')
                         if mc:
@@ -278,7 +281,7 @@ def get_matching_stocks(conn):
                         sector = info.get('sector', 'N/A')
                 except:
                     pass
-                
+
                 results.append({
                     "Stock Symbol": base_symbol,
                     "Score": score_val,
@@ -287,7 +290,7 @@ def get_matching_stocks(conn):
                     "Market Cap": market_cap,
                     "Sector": sector
                 })
-            
+
             # Sort by Score descending
             results.sort(key=lambda x: x['Score'], reverse=True)
             return results
@@ -605,8 +608,7 @@ def create_mplfinance_chart(data, symbol, key_value, atr_period):
                                       down='#ef5350',
                                       edge='inherit',
                                       wick='inherit',
-                                      volume='inherit'
-                                  ),
+                                      volume='inherit'),
                                   rc={
                                       'font.size': 10,
                                       'axes.titlesize': 12,
@@ -663,8 +665,7 @@ def create_ema_chart(data, symbol):
                                       down='#ef5350',
                                       edge='inherit',
                                       wick='inherit',
-                                      volume='inherit'
-                                  ),
+                                      volume='inherit'),
                                   rc={
                                       'font.size': 10,
                                       'axes.titlesize': 12,
@@ -792,7 +793,7 @@ def main():
 
         with filter_col3:
             start_date = st.date_input("Start",
-                                       value=datetime(2025, 2, 1),
+                                       value=datetime(2025, 5, 1),
                                        max_value=datetime.now())
         with filter_col4:
             end_date = st.date_input("End",
@@ -891,17 +892,20 @@ def main():
                         # Save to history
                         try:
                             conn = get_db_connection()
-                            # Logic: If it's a new Buy/Sell signal, save that.
-                            # If it's just a continuing position (Long/Short), save the Position.
-                            # "Neutral" is avoided as requested.
+                            try:
+                                # Logic: If it's a new Buy/Sell signal, save that.
+                                # If it's just a continuing position (Long/Short), save the Position.
+                                # "Neutral" is avoided as requested.
 
-                            # Determine what to save
-                            if latest_signal in ["BUY", "SELL"]:
-                                save_stock_history(full_symbol, latest_signal,
-                                                   conn)
-                            elif position_text in ["Long", "Short"]:
-                                save_stock_history(full_symbol, position_text,
-                                                   conn)
+                                # Determine what to save
+                                if latest_signal in ["BUY", "SELL"]:
+                                    save_stock_history(full_symbol, latest_signal,
+                                                       conn)
+                                elif position_text in ["Long", "Short"]:
+                                    save_stock_history(full_symbol, position_text,
+                                                       conn)
+                            finally:
+                                conn.close()
                         except Exception as db_err:
                             st.sidebar.error(f"History log failed: {db_err}")
 
@@ -933,39 +937,42 @@ def main():
             st.subheader("📜 Search History")
             try:
                 conn = get_db_connection()
-                history = get_stock_history(conn)
-                if history:
-                    h_df = pd.DataFrame(
-                        history, columns=["Symbol", "Signal", "Date Checked"])
+                try:
+                    history = get_stock_history(conn)
+                    if history:
+                        h_df = pd.DataFrame(
+                            history, columns=["Symbol", "Signal", "Date Checked"])
 
-                    # Ensure we have data
-                    if not h_df.empty:
-                        # Filter out NEUTRAL if it exists
-                        #h_df = h_df[h_df["Signal"] != "NEUTRAL"]
+                        # Ensure we have data
+                        if not h_df.empty:
+                            # Filter out NEUTRAL if it exists
+                            #h_df = h_df[h_df["Signal"] != "NEUTRAL"]
 
-                        # Format timestamp here
-                        h_df["Date Checked"] = pd.to_datetime(
-                            h_df["Date Checked"]).dt.strftime("%d %b %I:%M %p")
+                            # Format timestamp here
+                            h_df["Date Checked"] = pd.to_datetime(
+                                h_df["Date Checked"]).dt.strftime("%d %b %I:%M %p")
 
-                        # Format signal with colors
-                        def color_signal(val):
-                            if val == 'BUY':
-                                return 'color: green; font-weight: bold'
-                            elif val == 'SELL':
-                                return 'color: red; font-weight: bold'
-                            elif val == 'LONG':
-                                return 'color: #6fd06f;'  # light green, no bold
-                            elif val == 'SHORT':
-                                return 'color: #ff7f7f;'  # light red,  no bold
-                            else:
-                                return 'color: #6c757d;'
+                            # Format signal with colors
+                            def color_signal(val):
+                                if val == 'BUY':
+                                    return 'color: green; font-weight: bold'
+                                elif val == 'SELL':
+                                    return 'color: red; font-weight: bold'
+                                elif val == 'LONG':
+                                    return 'color: #6fd06f;'  # light green, no bold
+                                elif val == 'SHORT':
+                                    return 'color: #ff7f7f;'  # light red,  no bold
+                                else:
+                                    return 'color: #6c757d;'
 
-                        st.dataframe(h_df.style.map(color_signal,
-                                                    subset=['Signal']),
-                                     use_container_width=True,
-                                     hide_index=True)
-                    else:
-                        st.info("No history records found.")
+                            st.dataframe(h_df.style.map(color_signal,
+                                                        subset=['Signal']),
+                                         use_container_width=True,
+                                         hide_index=True)
+                        else:
+                            st.info("No history records found.")
+                finally:
+                    conn.close()
                 else:
                     st.info(
                         "No history yet. Analyze some stocks to see them here!"
@@ -983,9 +990,13 @@ def main():
 
                     # Format Score and PE to 1 decimal place without extra zeros
                     if 'Score' in match_df.columns:
-                        match_df['Score'] = match_df['Score'].apply(lambda x: f"{x:.1f}" if isinstance(x, (int, float)) else x)
+                        match_df['Score'] = match_df['Score'].apply(
+                            lambda x: f"{x:.1f}"
+                            if isinstance(x, (int, float)) else x)
                     if 'PE' in match_df.columns:
-                        match_df['PE'] = match_df['PE'].apply(lambda x: f"{x:.1f}" if isinstance(x, (int, float)) else x)
+                        match_df['PE'] = match_df['PE'].apply(
+                            lambda x: f"{x:.1f}"
+                            if isinstance(x, (int, float)) else x)
 
                     def color_match_signal(val):
                         if val in ["BUY", "LONG"]:

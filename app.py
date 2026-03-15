@@ -208,26 +208,28 @@ def save_stock_history(symbol, signal, conn):
         print("Database Error:", e)
 
 
-def get_stock_history(conn):
+@st.cache_data(ttl=60, show_spinner=False)
+def get_stock_history(_conn):
     try:
-        with conn.cursor() as cur:
+        with _conn.cursor() as cur:
             cur.execute(
                 "SELECT symbol, latest_signal, date_checked FROM StockHistory ORDER BY date_checked DESC;"
             )
             return cur.fetchall()
     except Exception as e:
-        conn.rollback()
+        _conn.rollback()
         print(f"Fetch History Error: {e}")
         return []
 
 
-def get_matching_stocks(conn):
+@st.cache_data(ttl=60, show_spinner=False)
+def get_matching_stocks(_conn):
     """
     Returns stocks that appear in both Notes and Search History
     with BUY or LONG signals.
     """
     try:
-        with conn.cursor() as cur:
+        with _conn.cursor() as cur:
             cur.execute("""
                 SELECT
                     n.stock_symbol,
@@ -258,7 +260,7 @@ def get_matching_stocks(conn):
             })
         return result
     except Exception as e:
-        conn.rollback()
+        _conn.rollback()
         print(f"Get Matching Stocks Error: {e}")
         return []
 
@@ -633,6 +635,31 @@ def create_ema_chart(data, symbol):
     return fig
 
 
+@st.cache_resource
+def _get_notes_ui():
+    """Cached once per session — avoids reconnecting and re-migrating on every render."""
+    db = GPTNotesDB({"dsn": os.environ.get("DATABASE_URL")})
+    return GPTNotesUI(db)
+
+
+def _color_signal(val):
+    if val == "BUY":
+        return "color: green; font-weight: bold"
+    elif val == "SELL":
+        return "color: red; font-weight: bold"
+    elif val == "LONG":
+        return "color: #6fd06f;"
+    elif val == "SHORT":
+        return "color: #ff7f7f;"
+    return "color: #6c757d;"
+
+
+def _color_match_signal(val):
+    if val in ["BUY", "LONG"]:
+        return "color: #28a745; font-weight: bold"
+    return ""
+
+
 def main():
     if "page" not in st.session_state:
         st.session_state.page = "dashboard"
@@ -891,14 +918,11 @@ def main():
         render_screener_tab()
 
     with main_tab3:
-        # Initialize GPT Notes
         try:
-            notes_db = GPTNotesDB({"dsn": os.environ.get("DATABASE_URL")})
-            notes_ui = GPTNotesUI(notes_db)
+            notes_ui = _get_notes_ui()
         except Exception as e:
             st.error(f"Failed to initialize GPT Notes: {e}")
             notes_ui = None
-        ############################################################
 
         if notes_ui:
             notes_ui.page(st.session_state.get("symbol_to_analyze", ""))
@@ -923,21 +947,8 @@ def main():
                         h_df["Date Checked"]
                     ).dt.strftime("%d %b %I:%M %p")
 
-                    # Format signal with colors
-                    def color_signal(val):
-                        if val == "BUY":
-                            return "color: green; font-weight: bold"
-                        elif val == "SELL":
-                            return "color: red; font-weight: bold"
-                        elif val == "LONG":
-                            return "color: #6fd06f;"  # light green, no bold
-                        elif val == "SHORT":
-                            return "color: #ff7f7f;"  # light red,  no bold
-                        else:
-                            return "color: #6c757d;"
-
                     st.dataframe(
-                        h_df.style.map(color_signal, subset=["Signal"]),
+                        h_df.style.map(_color_signal, subset=["Signal"]),
                         use_container_width=True,
                         hide_index=True,
                     )
@@ -952,34 +963,22 @@ def main():
         st.markdown("---")
         st.subheader("🎯 Position Matches (Notes & History)")
         try:
-            conn = get_db_connection()
             matching_stocks = get_matching_stocks(conn)
             if matching_stocks:
                 match_df = pd.DataFrame(matching_stocks)
 
-                # Format Score and PE to 1 decimal place without extra zeros
                 if 'Score' in match_df.columns:
                     match_df['Score'] = match_df['Score'].apply(
-                        lambda x: f"{x:.1f}"
-                        if isinstance(x, (int, float)) else x)
+                        lambda x: f"{x:.1f}" if isinstance(x, (int, float)) else x)
                 if 'PE' in match_df.columns:
                     match_df['PE'] = match_df['PE'].apply(
-                        lambda x: f"{x:.1f}"
-                        if isinstance(x, (int, float)) else x)
+                        lambda x: f"{x:.1f}" if isinstance(x, (int, float)) else x)
 
-                def color_match_signal(val):
-                    if val in ["BUY", "LONG"]:
-                        return 'color: #28a745; font-weight: bold'
-                    return ''
-
-                st.dataframe(match_df.style.map(color_match_signal,
-                                                subset=["Signal"]),
+                st.dataframe(match_df.style.map(_color_match_signal, subset=["Signal"]),
                              use_container_width=True,
                              hide_index=True)
             else:
-                st.info(
-                    "No matching symbols with BUY signals in both Notes & History."
-                )
+                st.info("No matching symbols with BUY signals in both Notes & History.")
         except Exception as e:
             st.error(f"Could not load matching stocks: {e}")
 

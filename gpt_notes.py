@@ -233,8 +233,9 @@ html,body,[class*="css"]{font-family:'Mulish',sans-serif!important}
 .gn-bar{height:3px;border-radius:2px}
 .gn-sym{font-size:0.95em;font-weight:700;color:#1f2937}
 .gn-prev{font-size:0.85em;color:#6b7280;line-height:1.4;margin-top:6px}
-.gn-note{font-size:0.9em;line-height:1.6;color:#374151;padding:12px;border-radius:6px;
-    background:#ffffff;border:1px solid #e5e7eb;margin-top:8px}
+.gn-note{font-size:0.9em;line-height:1.8;color:#374151;padding:14px;border-radius:6px;
+    background:#ffffff;border:1px solid #e5e7eb;margin-top:8px;white-space:pre-wrap;
+    word-wrap:break-word;font-family:'Menlo','Monaco','Courier New',monospace}
 .gn-ts{font-size:0.75em;color:#9ca3af;margin-top:6px}
 .price-up{color:#10b981;font-weight:600}
 .price-down{color:#ef4444;font-weight:600}

@@ -317,21 +317,24 @@ html,body,[class*="css"]{font-family:'Mulish',sans-serif!important}
             if not notes:
                 st.info("📭 No notes found. Try a different search or add new analysis.")
             else:
-                cols = st.columns(2)
-                for i, n in enumerate(notes):
+                for n in notes:
                     m = self._meta(n.get("score", 0))
                     sym = n["stock_symbol"].split()[0]
-                    with cols[i % 2]:
-                        st.markdown(self._card_html(n, m, None, None), unsafe_allow_html=True)
+                    score = n.get("score", 0.0)
+                    wl = "⭐" if n.get("watchlist") else "☆"
+                    ts = (n["updated_at"].strftime("%d %b") if hasattr(n["updated_at"], "strftime") else str(n["updated_at"]))
+                    
+                    with st.expander(f"**{sym}** {wl} • {score:.1f}/10 • {ts}", expanded=False):
+                        st.markdown(f"<div class='gn-note'>{n['note'].replace('<', '&lt;').replace('>', '&gt;')}</div>", unsafe_allow_html=True)
                         b1, b2, b3 = st.columns(3)
-                        if b1.button("✏", key=f"ge{n['id']}", use_container_width=True):
+                        if b1.button("✏ Edit", key=f"ge{n['id']}", use_container_width=True):
                             st.session_state.gn_edit_id = n["id"]
                             st.session_state.gn_edit_sym = n["stock_symbol"].split()[0]
                             st.session_state.gn_edit_txt = n["note"]
                             st.rerun()
                         if b2.button("⭐" if n.get("watchlist") else "☆", key=f"gw{n['id']}", use_container_width=True):
                             self.db.toggle_watchlist(n["id"], n.get("watchlist", False)); st.rerun()
-                        if b3.button("🗑", key=f"gd{n['id']}", use_container_width=True):
+                        if b3.button("🗑 Delete", key=f"gd{n['id']}", use_container_width=True):
                             self.db.delete_note(n["id"]); st.rerun()
 
         # ══════════════════════════════════
@@ -342,16 +345,20 @@ html,body,[class*="css"]{font-family:'Mulish',sans-serif!important}
             lbl = "✏️ Edit Note" if edit_id else "➕ New Note"
             st.markdown(f"<h4 style='margin-top:0;color:#1f2937;'>{lbl}</h4>", unsafe_allow_html=True)
             
+            # Initialize form fields with session state on load
+            sym_val = st.session_state.get("gn_edit_sym", symbol or "")
+            txt_val = st.session_state.get("gn_edit_txt", "")
+            
             target = st.text_input(
                 "Stock Symbol",
-                value=st.session_state.get("gn_edit_sym", symbol or ""),
-                key="gn_sym_input", placeholder="e.g. KRISHNADEF"
+                value=sym_val,
+                key=f"gn_sym_input_{edit_id or 'new'}", placeholder="e.g. KRISHNADEF"
             ).upper().strip()
 
             note_text = st.text_area(
                 "Analysis Note",
-                value=st.session_state.get("gn_edit_txt", ""),
-                height=420, key="gn_note_input",
+                value=txt_val,
+                height=420, key=f"gn_note_input_{edit_id or 'new'}",
                 placeholder="Paste GPT analysis here…\nTip: Include 'Overall: X/10' to auto-score."
             )
             wc = len(note_text.split()) if note_text.strip() else 0
@@ -367,7 +374,10 @@ html,body,[class*="css"]{font-family:'Mulish',sans-serif!important}
                     else:
                         st.warning("Enter a symbol and note.")
                 if c2.button("🧹 Clear", key="gn_clr", use_container_width=True):
-                    st.session_state.gn_edit_txt = ""; st.rerun()
+                    st.session_state.gn_edit_txt = ""
+                    st.session_state.gn_sym_input = ""
+                    st.session_state.gn_note_input = ""
+                    st.rerun()
             else:
                 if c1.button("✅ Update", key="gn_upd", use_container_width=True):
                     if note_text.strip() and target:
@@ -376,7 +386,11 @@ html,body,[class*="css"]{font-family:'Mulish',sans-serif!important}
                     else:
                         st.warning("Symbol and note cannot be empty.")
                 if c2.button("🧹 Clear", key="gn_clr2", use_container_width=True):
-                    st.session_state.gn_edit_txt = ""; st.rerun()
+                    st.session_state.gn_edit_txt = ""
+                    st.session_state.gn_edit_sym = ""
+                    st.session_state.gn_sym_input = ""
+                    st.session_state.gn_note_input = ""
+                    st.rerun()
                 if c3.button("✖ Cancel", key="gn_can", use_container_width=True):
                     st.session_state.gn_edit_id = None
                     st.session_state.gn_edit_txt = ""

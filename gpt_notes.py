@@ -16,6 +16,25 @@ _PRICE_KEY  = "gn_price_store"   # {sym: (price, chg, ts)}
 _PRICE_LOCK = threading.Lock()
 
 
+@st.cache_data(ttl=300, show_spinner=False)
+def _fetch_stock_price(sym: str):
+    """Fetch current stock price and % change (cached for 5 minutes)."""
+    try:
+        for suffix in [".NS", ".BO"]:
+            try:
+                hist = yf.Ticker(sym + suffix).history(period="5d")
+                if not hist.empty and len(hist) >= 2:
+                    p = round(float(hist["Close"].iloc[-1]), 2)
+                    p0 = round(float(hist["Close"].iloc[-2]), 2)
+                    pct = round(((p - p0) / p0) * 100, 2)
+                    return p, pct
+            except Exception:
+                pass
+    except Exception:
+        pass
+    return None, None
+
+
 def _background_fetch(syms: list[str]):
     """Runs in a daemon thread. Writes results into session_state price store."""
     results = {}
@@ -324,7 +343,14 @@ html,body,[class*="css"]{font-family:'Mulish',sans-serif!important}
                     wl = "⭐" if n.get("watchlist") else "☆"
                     ts = (n["updated_at"].strftime("%d %b") if hasattr(n["updated_at"], "strftime") else str(n["updated_at"]))
                     
-                    with st.expander(f"**{sym}** {wl} • {score:.1f}/10 • {ts}", expanded=False):
+                    # Fetch price
+                    price, pct = _fetch_stock_price(sym)
+                    price_str = ""
+                    if price is not None:
+                        pct_color = "🟢" if pct >= 0 else "🔴"
+                        price_str = f" • ₹{price:,.0f} {pct_color} {pct:+.1f}%"
+                    
+                    with st.expander(f"**{sym}** {wl}{price_str} • {score:.1f}/10 • {ts}", expanded=False):
                         st.markdown(f"<div class='gn-note'>{n['note'].replace('<', '&lt;').replace('>', '&gt;')}</div>", unsafe_allow_html=True)
                         b1, b2, b3 = st.columns(3)
                         if b1.button("✏ Edit", key=f"ge{n['id']}", use_container_width=True):

@@ -73,7 +73,11 @@ class GPTNotesDB:
 
     def _ensure(self):
         try:
-            self.conn.isolation_level
+            if self.conn.closed:
+                self._connect()
+            else:
+                with self.conn.cursor() as cur:
+                    cur.execute("SELECT 1")
         except Exception:
             self._connect()
         return self.conn

@@ -209,27 +209,28 @@ def save_stock_history(symbol, signal, conn):
 
 
 @st.cache_data(ttl=60, show_spinner=False)
-def get_stock_history(_conn):
+def get_stock_history():
     try:
-        with _conn.cursor() as cur:
+        conn = get_db_connection()
+        with conn.cursor() as cur:
             cur.execute(
                 "SELECT symbol, latest_signal, date_checked FROM StockHistory ORDER BY date_checked DESC;"
             )
             return cur.fetchall()
     except Exception as e:
-        _conn.rollback()
         print(f"Fetch History Error: {e}")
         return []
 
 
 @st.cache_data(ttl=60, show_spinner=False)
-def get_matching_stocks(_conn):
+def get_matching_stocks():
     """
     Returns stocks that appear in both Notes and Search History
     with BUY or LONG signals.
     """
     try:
-        with _conn.cursor() as cur:
+        conn = get_db_connection()
+        with conn.cursor() as cur:
             cur.execute("""
                 SELECT
                     n.stock_symbol,
@@ -260,7 +261,6 @@ def get_matching_stocks(_conn):
             })
         return result
     except Exception as e:
-        _conn.rollback()
         print(f"Get Matching Stocks Error: {e}")
         return []
 
@@ -930,8 +930,7 @@ def main():
     with main_tab4:
         st.subheader("📜 Search History")
         try:
-            conn = get_db_connection()
-            history = get_stock_history(conn)
+            history = get_stock_history()
             if history:
                 h_df = pd.DataFrame(
                     history, columns=["Symbol", "Signal", "Date Checked"]
@@ -963,7 +962,7 @@ def main():
         st.markdown("---")
         st.subheader("🎯 Position Matches (Notes & History)")
         try:
-            matching_stocks = get_matching_stocks(conn)
+            matching_stocks = get_matching_stocks()
             if matching_stocks:
                 match_df = pd.DataFrame(matching_stocks)
 

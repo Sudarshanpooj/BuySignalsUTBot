@@ -226,6 +226,10 @@ html,body,[class*="css"]{font-family:'Mulish',sans-serif!important}
 .gn-sub{font-size:0.7em;color:#9ca3af;font-weight:600;letter-spacing:.05em;text-transform:uppercase}
 .gn-chip{display:inline-block;background:#f3f4f6;border:1px solid #d1d5db;
     border-radius:16px;padding:4px 10px;font-size:0.75em;color:#4b5563;margin-right:6px;font-weight:500}
+.stButton>button{background:#f3f4f6;border:1px solid #d1d5db;color:#1f2937;padding:6px 12px;
+    border-radius:6px;font-weight:600;transition:all 0.2s;cursor:pointer}
+.stButton>button:hover{background:#e5e7eb;border-color:#9ca3af}
+.stButton>button:active{background:#d1d5db}
 </style>""", unsafe_allow_html=True)
 
     @staticmethod

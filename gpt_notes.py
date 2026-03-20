@@ -245,8 +245,7 @@ html,body,[class*="css"]{font-family:'Mulish',sans-serif!important}
         sym = n["stock_symbol"].split()[0]
         score = n.get("score", 0.0)
         wl = "⭐" if n.get("watchlist") else "☆"
-        prev = n["note"][:100].replace("<", "&lt;").replace(">", "&gt;")
-        dots = "…" if len(n["note"]) > 100 else ""
+        note_text = n["note"].replace("<", "&lt;").replace(">", "&gt;")
         ts = (n["updated_at"].strftime("%d %b")
               if hasattr(n["updated_at"], "strftime") else str(n["updated_at"]))
         return (
@@ -254,10 +253,9 @@ html,body,[class*="css"]{font-family:'Mulish',sans-serif!important}
             f"<div style='display:flex;justify-content:space-between;'>"
             f"<div><div class='gn-sym'>{sym} {wl}</div>"
             f"<div style='font-weight:600;color:{m['color']};margin-top:4px;'>{m['icon']} {score:.1f}/10</div></div>"
-            f"<div style='text-align:right;font-size:0.9em;'>{self._price_html(price, chg)}</div>"
             f"</div>"
             f"<div class='gn-bar-wrap'><div class='gn-bar' style='width:{int(score*10)}%;background:{m['bar']};'></div></div>"
-            f"<div class='gn-prev'>{prev}{dots}</div>"
+            f"<div class='gn-prev'>{note_text}</div>"
             f"<div class='gn-ts'>{ts}</div></div>"
         )
 
@@ -290,7 +288,7 @@ html,body,[class*="css"]{font-family:'Mulish',sans-serif!important}
         )
 
         # ── Controls ──────────────────────────────────────────────
-        c1, c2, c3, c4 = st.columns([3, 1.5, 1, 1])
+        c1, c2, c3 = st.columns([3, 1.5, 1.5])
         with c1:
             search = st.text_input("", placeholder="🔍  Search symbol or content…",
                                    key="gn_search", label_visibility="collapsed")
@@ -298,9 +296,6 @@ html,body,[class*="css"]{font-family:'Mulish',sans-serif!important}
             sort_opt = st.selectbox("", ["Latest","Score ↓","Score ↑"],
                                     key="gn_sort", label_visibility="collapsed")
         with c3:
-            view_mode = st.selectbox("", ["Grid","Heatmap"],
-                                     key="gn_view", label_visibility="collapsed")
-        with c4:
             filt = st.selectbox("", ["All","Watchlist ⭐","Archived 📦"],
                                 key="gn_filt", label_visibility="collapsed")
 
@@ -322,62 +317,22 @@ html,body,[class*="css"]{font-family:'Mulish',sans-serif!important}
             if not notes:
                 st.info("📭 No notes found. Try a different search or add new analysis.")
             else:
-                # ── Kick off background price fetch — NON-BLOCKING ──
-                # Page renders immediately; prices fill in on next interaction
-                # or when user manually refreshes prices.
-                syms       = tuple(sorted({n["stock_symbol"].split()[0] for n in notes}))
-                price_store = _ensure_prices_loading(syms)
-                prices_done = price_store.get("__done__", False)
-
-                if not prices_done:
-                    st.caption("⏳ Live prices loading in background…")
-
-                # ── HEATMAP ──────────────────────────────────────
-                if view_mode == "Heatmap":
-                    cols = st.columns(4)
-                    for i, n in enumerate(notes):
-                        m = self._meta(n.get("score", 0))
-                        score = n.get("score", 0.0)
-                        sym = n["stock_symbol"].split()[0]
-                        with cols[i % 4]:
-                            st.markdown(
-                                f"<div class='gn-heat' style='background:{m['color']};'>"
-                                f"<div style='font-weight:700;font-size:0.95em;color:#fff;'>{sym}</div>"
-                                f"<div style='font-size:1.2em;font-weight:800;color:#fff;'>{score:.1f}</div>"
-                                f"<div style='font-size:0.75em;color:rgba(255,255,255,0.8);'>{m['label']}</div></div>",
-                                unsafe_allow_html=True
-                            )
-                            with st.expander("📄 View", expanded=False):
-                                st.markdown(f"<div class='gn-note'>{n['note']}</div>", unsafe_allow_html=True)
-                                e1, e2, e3 = st.columns(3)
-                                if e1.button("✏", key=f"hme{n['id']}", use_container_width=True):
-                                    self._set_edit(n); st.rerun()
-                                if e2.button("⭐" if not n.get("watchlist") else "★", key=f"hmw{n['id']}", use_container_width=True):
-                                    self.db.toggle_watchlist(n["id"], n.get("watchlist", False)); st.rerun()
-                                if e3.button("🗑", key=f"hmd{n['id']}", use_container_width=True):
-                                    self.db.delete_note(n["id"]); st.rerun()
-
-                # ── GRID ─────────────────────────────────────────
-                else:
-                    cols = st.columns(2)
-                    for i, n in enumerate(notes):
-                        m = self._meta(n.get("score", 0))
-                        sym = n["stock_symbol"].split()[0]
-                        price, chg = price_store.get(sym, (None, None))
-                        with cols[i % 2]:
-                            st.markdown(self._card_html(n, m, price, chg), unsafe_allow_html=True)
-                            b1, b2, b3 = st.columns(3)
-                            if b1.button("✏", key=f"ge{n['id']}", use_container_width=True):
-                                self._set_edit(n); st.rerun()
-                            if b2.button("⭐" if n.get("watchlist") else "☆", key=f"gw{n['id']}", use_container_width=True):
-                                self.db.toggle_watchlist(n["id"], n.get("watchlist", False)); st.rerun()
-                            if b3.button("🗑", key=f"gd{n['id']}", use_container_width=True):
-                                self.db.delete_note(n["id"]); st.rerun()
-
-                # ── Manual refresh button (doesn't block page) ────
-                if st.button("🔄 Refresh Prices", key="gn_refresh"):
-                    st.session_state.pop(_PRICE_KEY, None)
-                    st.rerun()
+                cols = st.columns(2)
+                for i, n in enumerate(notes):
+                    m = self._meta(n.get("score", 0))
+                    sym = n["stock_symbol"].split()[0]
+                    with cols[i % 2]:
+                        st.markdown(self._card_html(n, m, None, None), unsafe_allow_html=True)
+                        b1, b2, b3 = st.columns(3)
+                        if b1.button("✏", key=f"ge{n['id']}", use_container_width=True):
+                            st.session_state.gn_edit_id = n["id"]
+                            st.session_state.gn_edit_sym = n["stock_symbol"].split()[0]
+                            st.session_state.gn_edit_txt = n["note"]
+                            st.rerun()
+                        if b2.button("⭐" if n.get("watchlist") else "☆", key=f"gw{n['id']}", use_container_width=True):
+                            self.db.toggle_watchlist(n["id"], n.get("watchlist", False)); st.rerun()
+                        if b3.button("🗑", key=f"gd{n['id']}", use_container_width=True):
+                            self.db.delete_note(n["id"]); st.rerun()
 
         # ══════════════════════════════════
         # EDIT TAB
@@ -386,14 +341,6 @@ html,body,[class*="css"]{font-family:'Mulish',sans-serif!important}
             edit_id = st.session_state.get("gn_edit_id")
             lbl = "✏️ Edit Note" if edit_id else "➕ New Note"
             st.markdown(f"<h4 style='margin-top:0;color:#1f2937;'>{lbl}</h4>", unsafe_allow_html=True)
-            
-            # If editing, load fresh data from database to ensure accuracy
-            if edit_id:
-                all_notes = self.db.get_all_notes(show_archived=True)
-                note_data = next((n for n in all_notes if n["id"] == edit_id), None)
-                if note_data:
-                    st.session_state.gn_edit_sym = note_data["stock_symbol"].split()[0]
-                    st.session_state.gn_edit_txt = note_data["note"]
             
             target = st.text_input(
                 "Stock Symbol",
@@ -431,7 +378,10 @@ html,body,[class*="css"]{font-family:'Mulish',sans-serif!important}
                 if c2.button("🧹 Clear", key="gn_clr2", use_container_width=True):
                     st.session_state.gn_edit_txt = ""; st.rerun()
                 if c3.button("✖ Cancel", key="gn_can", use_container_width=True):
-                    self._clear_edit(); st.rerun()
+                    st.session_state.gn_edit_id = None
+                    st.session_state.gn_edit_txt = ""
+                    st.session_state.gn_edit_sym = ""
+                    st.rerun()
 
     def _set_edit(self, n):
         st.session_state.gn_edit_id  = n["id"]

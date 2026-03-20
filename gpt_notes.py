@@ -204,92 +204,56 @@ class GPTNotesUI:
     def _inject_styles():
         st.markdown("""
 <style>
-@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Syne:wght@400;600;700;800&display=swap');
-html,body,[class*="css"]{font-family:'Syne',sans-serif!important}
-.stApp{background-color:#080c14}
-.gn-card{border-radius:14px;padding:18px 20px;margin-bottom:4px;position:relative;
-    overflow:hidden;transition:transform .15s,box-shadow .15s}
-.gn-card:hover{transform:translateY(-2px);box-shadow:0 8px 28px rgba(0,0,0,.5)!important}
-.gn-card::before{content:'';position:absolute;top:0;left:0;right:0;height:1px;
-    background:linear-gradient(90deg,transparent,rgba(255,255,255,.07),transparent)}
-.gn-bar-wrap{width:100%;height:4px;background:#1c2333;border-radius:2px;margin-top:8px}
-.gn-bar{height:4px;border-radius:2px}
-.gn-pill{display:inline-block;padding:3px 9px;border-radius:20px;font-size:.7em;
-    font-weight:700;letter-spacing:.05em;text-transform:uppercase;
-    font-family:'JetBrains Mono',monospace}
-.gn-sym{font-size:1.05em;font-weight:800;letter-spacing:.06em;text-transform:uppercase;
-    font-family:'Syne',sans-serif;color:#f0f4ff}
-.gn-prev{font-size:.8em;color:#8b97b0;line-height:1.55;font-family:'JetBrains Mono',monospace;
-    margin-top:8px;display:-webkit-box;-webkit-line-clamp:3;
-    -webkit-box-orient:vertical;overflow:hidden}
-.gn-note{font-family:'JetBrains Mono',monospace;font-size:.82em;line-height:1.7;
-    color:#c8d4e8;white-space:pre-wrap;padding:14px 16px;border-radius:8px;
-    background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.06);margin-top:10px}
-.gn-ts{font-size:.72em;color:#374151;font-family:'JetBrains Mono',monospace;margin-top:8px}
-.price-up{color:#22c55e;font-weight:700}
-.price-down{color:#f87171;font-weight:700}
-.price-pending{color:#374151;font-size:.78em;font-family:'JetBrains Mono',monospace}
-.gn-heat{border-radius:10px;padding:14px 16px;margin-bottom:10px;text-align:center;
-    cursor:pointer;transition:transform .15s,filter .15s}
-.gn-heat:hover{transform:scale(1.04);filter:brightness(1.15)}
-.gn-header{font-family:'Syne',sans-serif;font-size:1.5em;font-weight:800;
-    letter-spacing:-.02em;color:#f0f4ff}
-.gn-sub{font-size:.78em;color:#475569;font-family:'JetBrains Mono',monospace;
-    letter-spacing:.07em;text-transform:uppercase}
-.gn-chip{display:inline-block;background:#0d1220;border:1px solid #1e2d45;
-    border-radius:20px;padding:4px 12px;font-size:.74em;
-    font-family:'JetBrains Mono',monospace;color:#64748b;margin-right:5px}
-.stTextInput input,.stTextArea textarea{background:#0d1220!important;
-    border:1px solid #1e2d45!important;border-radius:10px!important;
-    color:#e2e8f0!important;font-family:'JetBrains Mono',monospace!important;font-size:.88em!important}
-.stTextInput input:focus,.stTextArea textarea:focus{border-color:#3b5bdb!important;
-    box-shadow:0 0 0 2px rgba(59,91,219,.2)!important}
-.stButton>button{background:#111827;border:1px solid #1e2d45;color:#94a3b8;
-    border-radius:8px;font-family:'Syne',sans-serif;font-size:.82em;
-    font-weight:600;letter-spacing:.03em;transition:all .18s}
-.stButton>button:hover{background:#1e293b;border-color:#3b5bdb;color:#e2e8f0}
-.stTabs [data-baseweb="tab"]{font-family:'Syne',sans-serif!important;font-weight:700!important;
-    letter-spacing:.04em!important;font-size:.88em!important;color:#4b5563!important}
-.stTabs [aria-selected="true"]{color:#e2e8f0!important}
-.stTabs [data-baseweb="tab-highlight"]{background-color:#3b5bdb!important}
-[data-testid="stSidebar"]{background:#090d16!important}
+@import url('https://fonts.googleapis.com/css2?family=Mulish:wght@400;500;600;700;800&display=swap');
+html,body,[class*="css"]{font-family:'Mulish',sans-serif!important}
+.gn-card{border-radius:8px;padding:16px;margin-bottom:8px;border:1px solid #e5e7eb;background:#f9fafb}
+.gn-card:hover{background:#f3f4f6}
+.gn-bar-wrap{width:100%;height:3px;background:#e5e7eb;border-radius:2px;margin-top:6px}
+.gn-bar{height:3px;border-radius:2px}
+.gn-sym{font-size:0.95em;font-weight:700;color:#1f2937}
+.gn-prev{font-size:0.85em;color:#6b7280;line-height:1.4;margin-top:6px;display:-webkit-box;
+    -webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.gn-note{font-size:0.9em;line-height:1.6;color:#374151;padding:12px;border-radius:6px;
+    background:#ffffff;border:1px solid #e5e7eb;margin-top:8px}
+.gn-ts{font-size:0.75em;color:#9ca3af;margin-top:6px}
+.price-up{color:#10b981;font-weight:600}
+.price-down{color:#ef4444;font-weight:600}
+.price-pending{color:#9ca3af;font-size:0.75em}
+.gn-heat{border-radius:6px;padding:12px;margin-bottom:6px;text-align:center;background:#f3f4f6;
+    border:1px solid #e5e7eb;cursor:pointer}
+.gn-heat:hover{background:#e5e7eb}
+.gn-header{font-size:1.4em;font-weight:800;color:#1f2937}
+.gn-sub{font-size:0.7em;color:#9ca3af;font-weight:600;letter-spacing:.05em;text-transform:uppercase}
+.gn-chip{display:inline-block;background:#f3f4f6;border:1px solid #d1d5db;
+    border-radius:16px;padding:4px 10px;font-size:0.75em;color:#4b5563;margin-right:6px;font-weight:500}
 </style>""", unsafe_allow_html=True)
 
     @staticmethod
     def _price_html(price, chg):
         if price is None:
-            return "<span class='price-pending'>loading…</span>"
-        cls  = "price-up" if chg >= 0 else "price-down"
+            return "<span class='price-pending'>loading</span>"
+        cls = "price-up" if chg >= 0 else "price-down"
         sign = "+" if chg >= 0 else ""
-        return (f"<span class='{cls}' style='font-size:.88em;"
-                f"font-family:JetBrains Mono,monospace;'>"
-                f"₹{price:,.2f}"
-                f"<span style='opacity:.8'> ({sign}{chg:.1f}%)</span></span>")
+        return f"<span class='{cls}'>₹{price:,.0f} ({sign}{chg:.1f}%)</span>"
 
     def _card_html(self, n, m, price, chg):
-        sym   = n["stock_symbol"].split()[0]
+        sym = n["stock_symbol"].split()[0]
         score = n.get("score", 0.0)
-        wl    = "⭐" if n.get("watchlist") else "☆"
-        prev  = n["note"][:180].replace("<","&lt;").replace(">","&gt;")
-        dots  = "…" if len(n["note"]) > 180 else ""
-        ts    = (n["updated_at"].strftime("%d %b · %I:%M %p")
-                 if hasattr(n["updated_at"], "strftime") else str(n["updated_at"]))
+        wl = "⭐" if n.get("watchlist") else "☆"
+        prev = n["note"][:100].replace("<", "&lt;").replace(">", "&gt;")
+        dots = "…" if len(n["note"]) > 100 else ""
+        ts = (n["updated_at"].strftime("%d %b")
+              if hasattr(n["updated_at"], "strftime") else str(n["updated_at"]))
         return (
-            f"<div class='gn-card' style='background:{m['bg']};"
-            f"border:1px solid {m['border']};box-shadow:0 4px 18px rgba(0,0,0,.3);'>"
-            f"<div style='display:flex;justify-content:space-between;align-items:flex-start;'>"
-            f"<div><div class='gn-sym'>{sym} <span style='cursor:pointer'>{wl}</span></div>"
-            f"<div style='margin-top:5px;display:flex;gap:7px;align-items:center;'>"
-            f"<span class='gn-pill' style='background:{m['color']}1a;color:{m['color']};"
-            f"border:1px solid {m['color']}44;'>{m['icon']} {score:.1f}/10</span>"
-            f"<span class='gn-pill' style='background:#1e293b;color:#64748b;"
-            f"border:1px solid #1e2d45;'>{m['label']}</span></div></div>"
-            f"<div style='text-align:right;padding-top:2px;'>{self._price_html(price,chg)}</div>"
+            f"<div class='gn-card'>"
+            f"<div style='display:flex;justify-content:space-between;'>"
+            f"<div><div class='gn-sym'>{sym} {wl}</div>"
+            f"<div style='font-weight:600;color:{m['color']};margin-top:4px;'>{m['icon']} {score:.1f}/10</div></div>"
+            f"<div style='text-align:right;font-size:0.9em;'>{self._price_html(price, chg)}</div>"
             f"</div>"
-            f"<div class='gn-bar-wrap'><div class='gn-bar' "
-            f"style='width:{int(score*10)}%;background:{m['bar']};'></div></div>"
+            f"<div class='gn-bar-wrap'><div class='gn-bar' style='width:{int(score*10)}%;background:{m['bar']};'></div></div>"
             f"<div class='gn-prev'>{prev}{dots}</div>"
-            f"<div class='gn-ts'>Updated {ts}</div></div>"
+            f"<div class='gn-ts'>{ts}</div></div>"
         )
 
     # ── main ──────────────────────────────────────────────────────
@@ -297,9 +261,7 @@ html,body,[class*="css"]{font-family:'Syne',sans-serif!important}
         self._inject_styles()
 
         st.markdown(
-            "<div style='margin-bottom:18px;'>"
-            "<div class='gn-sub'>PORTFOLIO INTELLIGENCE</div>"
-            "<div class='gn-header'>🧠 GPT Analysis Notes</div></div>",
+            "<div class='gn-header'>🧠 GPT Analysis Notes</div>",
             unsafe_allow_html=True
         )
 
@@ -353,14 +315,7 @@ html,body,[class*="css"]{font-family:'Syne',sans-serif!important}
             )
 
             if not notes:
-                st.markdown(
-                    "<div style='text-align:center;padding:60px 0;color:#374151;'>"
-                    "<div style='font-size:2.5em;margin-bottom:10px;'>📭</div>"
-                    "<div style='font-family:Syne,sans-serif;font-weight:700;'>No notes found</div>"
-                    "<div style='font-size:.8em;margin-top:4px;font-family:JetBrains Mono,monospace;'>"
-                    "Try a different search or add new analysis</div></div>",
-                    unsafe_allow_html=True
-                )
+                st.info("📭 No notes found. Try a different search or add new analysis.")
             else:
                 # ── Kick off background price fetch — NON-BLOCKING ──
                 # Page renders immediately; prices fill in on next interaction
@@ -374,69 +329,44 @@ html,body,[class*="css"]{font-family:'Syne',sans-serif!important}
 
                 # ── HEATMAP ──────────────────────────────────────
                 if view_mode == "Heatmap":
-                    st.markdown(
-                        "<div style='margin-bottom:8px;color:#374151;font-size:.76em;"
-                        "font-family:JetBrains Mono,monospace;letter-spacing:.07em;'>"
-                        "CLICK A TILE TO EXPAND NOTE</div>",
-                        unsafe_allow_html=True
-                    )
                     cols = st.columns(4)
                     for i, n in enumerate(notes):
-                        m     = self._meta(n.get("score",0))
+                        m = self._meta(n.get("score", 0))
                         score = n.get("score", 0.0)
-                        sym   = n["stock_symbol"].split()[0]
-                        opac  = min(0.45 + (score/10)*0.52, 1.0)
+                        sym = n["stock_symbol"].split()[0]
                         with cols[i % 4]:
                             st.markdown(
-                                f"<div class='gn-heat' style='background:{m['color']};"
-                                f"opacity:{opac:.2f};'>"
-                                f"<div style='font-size:.85em;font-weight:800;color:#fff;"
-                                f"font-family:Syne,sans-serif;letter-spacing:.06em;'>{sym}</div>"
-                                f"<div style='font-size:1.4em;font-weight:800;color:#fff;"
-                                f"font-family:JetBrains Mono,monospace;'>{score:.1f}</div>"
-                                f"<div style='font-size:.68em;color:rgba(255,255,255,.75);"
-                                f"font-family:JetBrains Mono,monospace;'>{m['label']}</div></div>",
+                                f"<div class='gn-heat' style='background:{m['color']};'>"
+                                f"<div style='font-weight:700;font-size:0.95em;color:#fff;'>{sym}</div>"
+                                f"<div style='font-size:1.2em;font-weight:800;color:#fff;'>{score:.1f}</div>"
+                                f"<div style='font-size:0.75em;color:rgba(255,255,255,0.8);'>{m['label']}</div></div>",
                                 unsafe_allow_html=True
                             )
-                            with st.expander("▸ view note", expanded=False):
-                                st.markdown(
-                                    f"<div class='gn-note'>{n['note']}</div>",
-                                    unsafe_allow_html=True
-                                )
+                            with st.expander("📄 View", expanded=False):
+                                st.markdown(f"<div class='gn-note'>{n['note']}</div>", unsafe_allow_html=True)
                                 e1, e2, e3 = st.columns(3)
-                                if e1.button("✏ Edit", key=f"hme{n['id']}"):
+                                if e1.button("✏", key=f"hme{n['id']}", use_container_width=True):
                                     self._set_edit(n); st.rerun()
-                                if e2.button("⭐" if not n.get("watchlist") else "★ WL",
-                                             key=f"hmw{n['id']}"):
-                                    self.db.toggle_watchlist(n["id"], n.get("watchlist",False))
-                                    st.rerun()
-                                if e3.button("🗑 Del", key=f"hmd{n['id']}"):
+                                if e2.button("⭐" if not n.get("watchlist") else "★", key=f"hmw{n['id']}", use_container_width=True):
+                                    self.db.toggle_watchlist(n["id"], n.get("watchlist", False)); st.rerun()
+                                if e3.button("🗑", key=f"hmd{n['id']}", use_container_width=True):
                                     self.db.delete_note(n["id"]); st.rerun()
 
                 # ── GRID ─────────────────────────────────────────
                 else:
                     cols = st.columns(2)
                     for i, n in enumerate(notes):
-                        m          = self._meta(n.get("score",0))
-                        sym        = n["stock_symbol"].split()[0]
+                        m = self._meta(n.get("score", 0))
+                        sym = n["stock_symbol"].split()[0]
                         price, chg = price_store.get(sym, (None, None))
                         with cols[i % 2]:
-                            st.markdown(
-                                self._card_html(n, m, price, chg),
-                                unsafe_allow_html=True
-                            )
-                            b1, b2, b3, b4 = st.columns(4)
-                            if b1.button("✏ Edit", key=f"ge{n['id']}"):
+                            st.markdown(self._card_html(n, m, price, chg), unsafe_allow_html=True)
+                            b1, b2, b3 = st.columns(3)
+                            if b1.button("✏", key=f"ge{n['id']}", use_container_width=True):
                                 self._set_edit(n); st.rerun()
-                            if b2.button("★ WL" if n.get("watchlist") else "☆ WL",
-                                         key=f"gw{n['id']}"):
-                                self.db.toggle_watchlist(n["id"], n.get("watchlist",False))
-                                st.rerun()
-                            if b3.button("📤 Restore" if n.get("archived") else "📦 Archive",
-                                         key=f"ga{n['id']}"):
-                                self.db.toggle_archive(n["id"], n.get("archived",False))
-                                st.rerun()
-                            if b4.button("🗑 Del", key=f"gd{n['id']}"):
+                            if b2.button("⭐" if n.get("watchlist") else "☆", key=f"gw{n['id']}", use_container_width=True):
+                                self.db.toggle_watchlist(n["id"], n.get("watchlist", False)); st.rerun()
+                            if b3.button("🗑", key=f"gd{n['id']}", use_container_width=True):
                                 self.db.delete_note(n["id"]); st.rerun()
 
                 # ── Manual refresh button (doesn't block page) ────
@@ -449,12 +379,8 @@ html,body,[class*="css"]{font-family:'Syne',sans-serif!important}
         # ══════════════════════════════════
         with tab_edit:
             edit_id = st.session_state.get("gn_edit_id")
-            lbl = "✏️  Editing Note" if edit_id else "➕  New Analysis Note"
-            st.markdown(
-                f"<div style='font-family:Syne,sans-serif;font-weight:800;"
-                f"font-size:1.05em;color:#94a3b8;margin-bottom:12px;'>{lbl}</div>",
-                unsafe_allow_html=True
-            )
+            lbl = "✏️ Edit Note" if edit_id else "➕ New Note"
+            st.markdown(f"<h4 style='margin-top:0;color:#1f2937;'>{lbl}</h4>", unsafe_allow_html=True)
             target = st.text_input(
                 "Stock Symbol",
                 value=st.session_state.get("gn_edit_sym", symbol or ""),
@@ -468,35 +394,29 @@ html,body,[class*="css"]{font-family:'Syne',sans-serif!important}
                 placeholder="Paste GPT analysis here…\nTip: Include 'Overall: X/10' to auto-score."
             )
             wc = len(note_text.split()) if note_text.strip() else 0
-            st.markdown(
-                f"<div style='font-size:.74em;color:#374151;"
-                f"font-family:JetBrains Mono,monospace;"
-                f"margin-top:-6px;margin-bottom:12px;'>"
-                f"{wc} words · {len(note_text)} chars</div>",
-                unsafe_allow_html=True
-            )
+            st.caption(f"📝 {wc} words · {len(note_text)} characters")
             c1, c2, c3 = st.columns(3)
             if not edit_id:
-                if c1.button("💾  Save Note", key="gn_save", use_container_width=True):
+                if c1.button("💾 Save", key="gn_save", use_container_width=True):
                     if note_text.strip() and target:
                         self.db.add_note(target, note_text)
                         st.session_state.pop(_PRICE_KEY, None)
                         st.session_state.gn_edit_txt = ""
-                        st.success("✅ Saved!"); st.rerun()
+                        st.success("Saved!"); st.rerun()
                     else:
                         st.warning("Enter a symbol and note.")
-                if c2.button("🧹  Clear", key="gn_clr", use_container_width=True):
+                if c2.button("🧹 Clear", key="gn_clr", use_container_width=True):
                     st.session_state.gn_edit_txt = ""; st.rerun()
             else:
-                if c1.button("✅  Update", key="gn_upd", use_container_width=True):
+                if c1.button("✅ Update", key="gn_upd", use_container_width=True):
                     if note_text.strip() and target:
                         self.db.update_note(edit_id, note_text, target)
-                        self._clear_edit(); st.success("✅ Updated!"); st.rerun()
+                        self._clear_edit(); st.success("Updated!"); st.rerun()
                     else:
                         st.warning("Symbol and note cannot be empty.")
-                if c2.button("🧹  Clear",  key="gn_clr2", use_container_width=True):
+                if c2.button("🧹 Clear", key="gn_clr2", use_container_width=True):
                     st.session_state.gn_edit_txt = ""; st.rerun()
-                if c3.button("✖  Cancel", key="gn_can",  use_container_width=True):
+                if c3.button("✖ Cancel", key="gn_can", use_container_width=True):
                     self._clear_edit(); st.rerun()
 
     def _set_edit(self, n):

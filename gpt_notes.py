@@ -22,12 +22,15 @@ def _background_fetch(syms: list[str]):
     for sym in syms:
         try:
             for suffix in [".NS", ".BO"]:
-                hist = yf.Ticker(sym + suffix).history(period="5d")
-                if not hist.empty and len(hist) >= 2:
-                    p  = round(float(hist["Close"].iloc[-1]), 2)
-                    p0 = round(float(hist["Close"].iloc[-2]), 2)
-                    results[sym] = (p, round(((p - p0) / p0) * 100, 2))
-                    break
+                try:
+                    hist = yf.Ticker(sym + suffix).history(period="5d")
+                    if not hist.empty and len(hist) >= 2:
+                        p  = round(float(hist["Close"].iloc[-1]), 2)
+                        p0 = round(float(hist["Close"].iloc[-2]), 2)
+                        results[sym] = (p, round(((p - p0) / p0) * 100, 2))
+                        break
+                except Exception:
+                    pass
         except Exception:
             pass
         if sym not in results:
@@ -36,7 +39,6 @@ def _background_fetch(syms: list[str]):
     with _PRICE_LOCK:
         store = st.session_state.get(_PRICE_KEY, {})
         store.update(results)
-        # Mark fetch complete for this set
         store["__done__"] = True
         st.session_state[_PRICE_KEY] = store
 
@@ -211,8 +213,7 @@ html,body,[class*="css"]{font-family:'Mulish',sans-serif!important}
 .gn-bar-wrap{width:100%;height:3px;background:#e5e7eb;border-radius:2px;margin-top:6px}
 .gn-bar{height:3px;border-radius:2px}
 .gn-sym{font-size:0.95em;font-weight:700;color:#1f2937}
-.gn-prev{font-size:0.85em;color:#6b7280;line-height:1.4;margin-top:6px;display:-webkit-box;
-    -webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.gn-prev{font-size:0.85em;color:#6b7280;line-height:1.4;margin-top:6px}
 .gn-note{font-size:0.9em;line-height:1.6;color:#374151;padding:12px;border-radius:6px;
     background:#ffffff;border:1px solid #e5e7eb;margin-top:8px}
 .gn-ts{font-size:0.75em;color:#9ca3af;margin-top:6px}
@@ -385,6 +386,15 @@ html,body,[class*="css"]{font-family:'Mulish',sans-serif!important}
             edit_id = st.session_state.get("gn_edit_id")
             lbl = "✏️ Edit Note" if edit_id else "➕ New Note"
             st.markdown(f"<h4 style='margin-top:0;color:#1f2937;'>{lbl}</h4>", unsafe_allow_html=True)
+            
+            # If editing, load fresh data from database to ensure accuracy
+            if edit_id:
+                all_notes = self.db.get_all_notes(show_archived=True)
+                note_data = next((n for n in all_notes if n["id"] == edit_id), None)
+                if note_data:
+                    st.session_state.gn_edit_sym = note_data["stock_symbol"].split()[0]
+                    st.session_state.gn_edit_txt = note_data["note"]
+            
             target = st.text_input(
                 "Stock Symbol",
                 value=st.session_state.get("gn_edit_sym", symbol or ""),

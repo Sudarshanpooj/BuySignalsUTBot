@@ -351,18 +351,21 @@ html,body,[class*="css"]{font-family:'Mulish',sans-serif!important}
                         pct_color = "🟢" if pct >= 0 else "🔴"
                         price_str = f" • ₹{price:,.0f} {pct_color} {pct:+.1f}%"
                     
+                    # Action buttons at top
+                    b1, b2, b3 = st.columns(3)
+                    if b1.button("✏ Edit", key=f"ge{n['id']}", use_container_width=True):
+                        st.session_state.gn_edit_id = n["id"]
+                        st.session_state.gn_edit_sym = n["stock_symbol"].split()[0]
+                        st.session_state.gn_edit_txt = n["note"]
+                        st.rerun()
+                    if b2.button("⭐" if n.get("watchlist") else "☆", key=f"gw{n['id']}", use_container_width=True):
+                        self.db.toggle_watchlist(n["id"], n.get("watchlist", False)); st.rerun()
+                    if b3.button("🗑 Delete", key=f"gd{n['id']}", use_container_width=True):
+                        self.db.delete_note(n["id"]); st.rerun()
+                    
+                    # Note content in expander
                     with st.expander(f"**{sym}** {wl}{price_str} • {score:.1f}/10 • {ts}", expanded=False):
                         st.markdown(f"<div class='gn-note'>{n['note'].replace('<', '&lt;').replace('>', '&gt;')}</div>", unsafe_allow_html=True)
-                        b1, b2, b3 = st.columns(3)
-                        if b1.button("✏ Edit", key=f"ge{n['id']}", use_container_width=True):
-                            st.session_state.gn_edit_id = n["id"]
-                            st.session_state.gn_edit_sym = n["stock_symbol"].split()[0]
-                            st.session_state.gn_edit_txt = n["note"]
-                            st.rerun()
-                        if b2.button("⭐" if n.get("watchlist") else "☆", key=f"gw{n['id']}", use_container_width=True):
-                            self.db.toggle_watchlist(n["id"], n.get("watchlist", False)); st.rerun()
-                        if b3.button("🗑 Delete", key=f"gd{n['id']}", use_container_width=True):
-                            self.db.delete_note(n["id"]); st.rerun()
 
         # ══════════════════════════════════
         # EDIT TAB
@@ -371,6 +374,34 @@ html,body,[class*="css"]{font-family:'Mulish',sans-serif!important}
             edit_id = st.session_state.get("gn_edit_id")
             lbl = "✏️ Edit Note" if edit_id else "➕ New Note"
             st.markdown(f"<h4 style='margin-top:0;color:#1f2937;'>{lbl}</h4>", unsafe_allow_html=True)
+            
+            # Save/Clear buttons at top
+            btn_col1, btn_col2, btn_col3 = st.columns(3)
+            save_clicked = False
+            if not edit_id:
+                if btn_col1.button("💾 Save", key="gn_save", use_container_width=True):
+                    save_clicked = True
+                if btn_col2.button("🧹 Clear", key="gn_clr", use_container_width=True):
+                    st.session_state.gn_edit_txt = ""
+                    st.session_state.gn_sym_input = ""
+                    st.session_state.gn_note_input = ""
+                    st.rerun()
+            else:
+                if btn_col1.button("✅ Update", key="gn_upd", use_container_width=True):
+                    save_clicked = True
+                if btn_col2.button("🧹 Clear", key="gn_clr2", use_container_width=True):
+                    st.session_state.gn_edit_txt = ""
+                    st.session_state.gn_edit_sym = ""
+                    st.session_state.gn_sym_input = ""
+                    st.session_state.gn_note_input = ""
+                    st.rerun()
+                if btn_col3.button("✖ Cancel", key="gn_can", use_container_width=True):
+                    st.session_state.gn_edit_id = None
+                    st.session_state.gn_edit_txt = ""
+                    st.session_state.gn_edit_sym = ""
+                    st.rerun()
+            
+            st.divider()
             
             # Initialize form fields with session state on load
             sym_val = st.session_state.get("gn_edit_sym", symbol or "")
@@ -390,39 +421,20 @@ html,body,[class*="css"]{font-family:'Mulish',sans-serif!important}
             )
             wc = len(note_text.split()) if note_text.strip() else 0
             st.caption(f"📝 {wc} words · {len(note_text)} characters")
-            c1, c2, c3 = st.columns(3)
-            if not edit_id:
-                if c1.button("💾 Save", key="gn_save", use_container_width=True):
-                    if note_text.strip() and target:
+            
+            # Handle save action
+            if save_clicked:
+                if note_text.strip() and target:
+                    if edit_id:
+                        self.db.update_note(edit_id, note_text, target)
+                        self._clear_edit()
+                    else:
                         self.db.add_note(target, note_text)
                         st.session_state.pop(_PRICE_KEY, None)
                         st.session_state.gn_edit_txt = ""
-                        st.success("Saved!"); st.rerun()
-                    else:
-                        st.warning("Enter a symbol and note.")
-                if c2.button("🧹 Clear", key="gn_clr", use_container_width=True):
-                    st.session_state.gn_edit_txt = ""
-                    st.session_state.gn_sym_input = ""
-                    st.session_state.gn_note_input = ""
-                    st.rerun()
-            else:
-                if c1.button("✅ Update", key="gn_upd", use_container_width=True):
-                    if note_text.strip() and target:
-                        self.db.update_note(edit_id, note_text, target)
-                        self._clear_edit(); st.success("Updated!"); st.rerun()
-                    else:
-                        st.warning("Symbol and note cannot be empty.")
-                if c2.button("🧹 Clear", key="gn_clr2", use_container_width=True):
-                    st.session_state.gn_edit_txt = ""
-                    st.session_state.gn_edit_sym = ""
-                    st.session_state.gn_sym_input = ""
-                    st.session_state.gn_note_input = ""
-                    st.rerun()
-                if c3.button("✖ Cancel", key="gn_can", use_container_width=True):
-                    st.session_state.gn_edit_id = None
-                    st.session_state.gn_edit_txt = ""
-                    st.session_state.gn_edit_sym = ""
-                    st.rerun()
+                    st.success("Saved!"); st.rerun()
+                else:
+                    st.warning("Enter a symbol and note.")
 
     def _set_edit(self, n):
         st.session_state.gn_edit_id  = n["id"]

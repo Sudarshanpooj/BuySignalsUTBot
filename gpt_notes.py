@@ -351,21 +351,18 @@ html,body,[class*="css"]{font-family:'Mulish',sans-serif!important}
                         pct_color = "🟢" if pct >= 0 else "🔴"
                         price_str = f" • ₹{price:,.0f} {pct_color} {pct:+.1f}%"
                     
-                    # Action buttons at top
-                    b1, b2, b3 = st.columns(3)
-                    if b1.button("✏ Edit", key=f"ge{n['id']}", use_container_width=True):
-                        st.session_state.gn_edit_id = n["id"]
-                        st.session_state.gn_edit_sym = n["stock_symbol"].split()[0]
-                        st.session_state.gn_edit_txt = n["note"]
-                        st.rerun()
-                    if b2.button("⭐" if n.get("watchlist") else "☆", key=f"gw{n['id']}", use_container_width=True):
-                        self.db.toggle_watchlist(n["id"], n.get("watchlist", False)); st.rerun()
-                    if b3.button("🗑 Delete", key=f"gd{n['id']}", use_container_width=True):
-                        self.db.delete_note(n["id"]); st.rerun()
-                    
-                    # Note content in expander
                     with st.expander(f"**{sym}** {wl}{price_str} • {score:.1f}/10 • {ts}", expanded=False):
                         st.markdown(f"<div class='gn-note'>{n['note'].replace('<', '&lt;').replace('>', '&gt;')}</div>", unsafe_allow_html=True)
+                        b1, b2, b3 = st.columns(3)
+                        if b1.button("✏ Edit", key=f"ge{n['id']}", use_container_width=True):
+                            st.session_state.gn_edit_id = n["id"]
+                            st.session_state.gn_edit_sym = n["stock_symbol"].split()[0]
+                            st.session_state.gn_edit_txt = n["note"]
+                            st.rerun()
+                        if b2.button("⭐" if n.get("watchlist") else "☆", key=f"gw{n['id']}", use_container_width=True):
+                            self.db.toggle_watchlist(n["id"], n.get("watchlist", False)); st.rerun()
+                        if b3.button("🗑 Delete", key=f"gd{n['id']}", use_container_width=True):
+                            self.db.delete_note(n["id"]); st.rerun()
 
         # ══════════════════════════════════
         # EDIT TAB

@@ -266,30 +266,40 @@ class GPTNotesUI:
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Mulish:wght@400;500;600;700;800&display=swap');
 html,body,[class*="css"]{font-family:'Mulish',sans-serif!important}
-.gn-card{border-radius:8px;padding:16px;margin-bottom:8px;border:1px solid #e5e7eb;background:#f9fafb}
-.gn-card:hover{background:#f3f4f6}
-.gn-bar-wrap{width:100%;height:3px;background:#e5e7eb;border-radius:2px;margin-top:6px}
+.gn-card{border-radius:8px;padding:16px;margin-bottom:8px;border:1px solid rgba(229,231,235,0.5);background:rgba(249,250,251,0.7)}
+.gn-card:hover{background:rgba(243,244,246,0.8)}
+.gn-bar-wrap{width:100%;height:3px;background:rgba(229,231,235,0.4);border-radius:2px;margin-top:6px}
 .gn-bar{height:3px;border-radius:2px}
 .gn-sym{font-size:0.95em;font-weight:700;color:#1f2937}
 .gn-prev{font-size:0.85em;color:#6b7280;line-height:1.4;margin-top:6px}
 .gn-note{font-size:0.7em;line-height:1.8;color:#374151;padding:14px;border-radius:6px;
-    background:#ffffff;border:1px solid #e5e7eb;margin-top:8px;white-space:pre-wrap;
+    background:#ffffff;border:1px solid rgba(229,231,235,0.5);margin-top:8px;white-space:pre-wrap;
     word-wrap:break-word;font-family:'Segoe UI',sans-serif;font-weight:700}
 .gn-ts{font-size:0.75em;color:#9ca3af;margin-top:6px}
 .price-up{color:#10b981;font-weight:600}
 .price-down{color:#ef4444;font-weight:600}
 .price-pending{color:#9ca3af;font-size:0.75em}
-.gn-heat{border-radius:6px;padding:12px;margin-bottom:6px;text-align:center;background:#f3f4f6;
-    border:1px solid #e5e7eb;cursor:pointer}
-.gn-heat:hover{background:#e5e7eb}
-.gn-header{font-size:1.4em;font-weight:800;color:#1f2937}
+.gn-heat{border-radius:6px;padding:12px;margin-bottom:6px;text-align:center;background:rgba(243,244,246,0.5);
+    border:1px solid rgba(229,231,235,0.5);cursor:pointer}
+.gn-heat:hover{background:rgba(229,231,235,0.5)}
+.gn-header{font-size:1.4em;font-weight:800;color:#1f2937;margin:8px 0;text-shadow:0 1px 2px rgba(0,0,0,0.1)}
 .gn-sub{font-size:0.7em;color:#9ca3af;font-weight:600;letter-spacing:.05em;text-transform:uppercase}
-.gn-chip{display:inline-block;background:#f3f4f6;border:1px solid #d1d5db;
+.gn-chip{display:inline-block;background:rgba(243,244,246,0.7);border:1px solid rgba(209,213,219,0.6);
     border-radius:16px;padding:4px 10px;font-size:0.75em;color:#4b5563;margin-right:6px;font-weight:500}
-.stButton>button{background:#f3f4f6;border:1px solid #d1d5db;color:#1f2937;padding:6px 12px;
+.stButton>button{background:rgba(243,244,246,0.5);border:1px solid rgba(209,213,219,0.5);color:#1f2937;padding:6px 12px;
     border-radius:6px;font-weight:600;transition:all 0.2s;cursor:pointer}
-.stButton>button:hover{background:#e5e7eb;border-color:#9ca3af}
-.stButton>button:active{background:#d1d5db}
+.stButton>button:hover{background:rgba(229,231,235,0.5);border-color:#9ca3af}
+.stButton>button:active{background:rgba(209,213,219,0.5)}
+@media(prefers-color-scheme:dark){
+.gn-sym{color:#f3f4f6}
+.gn-prev{color:#d1d5db}
+.gn-note{color:#e5e7eb;background:rgba(31,41,55,0.4)}
+.gn-ts{color:#9ca3af}
+.gn-header{color:#f3f4f6}
+.gn-sub{color:#9ca3af}
+.gn-chip{background:rgba(31,41,55,0.5);border-color:rgba(75,85,99,0.4);color:#f3f4f6}
+.stButton>button{background:rgba(31,41,55,0.5);border-color:rgba(75,85,99,0.4);color:#f3f4f6}
+}
 </style>""",
             unsafe_allow_html=True,
         )

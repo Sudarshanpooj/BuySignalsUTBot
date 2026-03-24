@@ -263,7 +263,12 @@ def get_matching_stocks():
                 if "trailingPE" in info and info["trailingPE"]:
                     pe = f"{info['trailingPE']:.1f}"
                 if "marketCap" in info and info["marketCap"]:
-                    market_cap = f"{info['marketCap'] / 1e9:.2f}B" if info['marketCap'] >= 1e9 else f"{info['marketCap'] / 1e6:.0f}M"
+                    # Convert to Crores ₹ (1 crore = 10 million = 1e7)
+                    crores = info['marketCap'] / 1e7
+                    if crores >= 1000:
+                        market_cap = f"₹{crores / 100:.0f}L Cr"  # Convert to Lakh Crores
+                    else:
+                        market_cap = f"₹{crores:.0f} Cr"
             except:
                 pass
             

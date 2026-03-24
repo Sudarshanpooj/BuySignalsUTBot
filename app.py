@@ -265,10 +265,7 @@ def get_matching_stocks():
                 if "marketCap" in info and info["marketCap"]:
                     # Convert to Crores ₹ (1 crore = 10 million = 1e7)
                     crores = info['marketCap'] / 1e7
-                    if crores >= 1000:
-                        market_cap = f"₹{crores / 100:.0f}L Cr"  # Convert to Lakh Crores
-                    else:
-                        market_cap = f"₹{crores:.0f} Cr"
+                    market_cap = f"₹{crores:,.0f} Cr"
             except:
                 pass
             

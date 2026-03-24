@@ -148,10 +148,10 @@ class GPTNotesDB:
 
         for r in rows:
             m = re.search(r"([\d.]+)/10", r["stock_symbol"])
-            r["score"] = float(m.group(1)) if m else 0.0
+            r["score"] = float(m.group(1)) if m else None
 
         rows.sort(
-            key=lambda x: x["score"] if sort_by == "score" else x[sort_by],
+            key=lambda x: (x["score"] is not None, x["score"] or 0) if sort_by == "score" else (True, x[sort_by]),
             reverse=not asc,
         )
         return rows
@@ -314,7 +314,7 @@ html,body,[class*="css"]{font-family:'Mulish',sans-serif!important}
 
     def _card_html(self, n, m, price, chg):
         sym = n["stock_symbol"].split()[0]
-        score = n.get("score", 0.0)
+        score = n.get("score")
         wl = "⭐" if n.get("watchlist") else "☆"
         note_text = n["note"].replace("<", "&lt;").replace(">", "&gt;")
         ts = (
@@ -322,13 +322,18 @@ html,body,[class*="css"]{font-family:'Mulish',sans-serif!important}
             if hasattr(n["updated_at"], "strftime")
             else str(n["updated_at"])
         )
+        score_html = (
+            f"<div style='font-weight:600;color:{m['color']};margin-top:4px;'>{m['icon']} {score:.1f}/10</div>"
+            if score is not None else ""
+        )
+        bar_width = int(score * 10) if score is not None else 0
         return (
             f"<div class='gn-card'>"
             f"<div style='display:flex;justify-content:space-between;'>"
             f"<div><div class='gn-sym'>{sym} {wl}</div>"
-            f"<div style='font-weight:600;color:{m['color']};margin-top:4px;'>{m['icon']} {score:.1f}/10</div></div>"
+            f"{score_html}</div>"
             f"</div>"
-            f"<div class='gn-bar-wrap'><div class='gn-bar' style='width:{int(score * 10)}%;background:{m['bar']};'></div></div>"
+            f"<div class='gn-bar-wrap'><div class='gn-bar' style='width:{bar_width}%;background:{m['bar']};'></div></div>"
             f"<div class='gn-prev'>{note_text}</div>"
             f"<div class='gn-ts'>{ts}</div></div>"
         )
@@ -344,10 +349,10 @@ html,body,[class*="css"]{font-family:'Mulish',sans-serif!important}
         # ── Stats — use cached notes, never blocks ────────────────
         all_notes = self.db.get_all_notes()
         total = len(all_notes)
-        strong = sum(1 for n in all_notes if n.get("score", 0) >= 8)
-        good = sum(1 for n in all_notes if 6 <= n.get("score", 0) < 8)
-        weak = sum(1 for n in all_notes if 4 <= n.get("score", 0) < 6)
-        avoid = sum(1 for n in all_notes if n.get("score", 0) < 4)
+        strong = sum(1 for n in all_notes if n.get("score") is not None and n["score"] >= 8)
+        good   = sum(1 for n in all_notes if n.get("score") is not None and 6 <= n["score"] < 8)
+        weak   = sum(1 for n in all_notes if n.get("score") is not None and 4 <= n["score"] < 6)
+        avoid  = sum(1 for n in all_notes if n.get("score") is not None and n["score"] < 4)
 
         st.markdown(
             f"<div style='margin-bottom:14px;'>"
@@ -407,9 +412,9 @@ html,body,[class*="css"]{font-family:'Mulish',sans-serif!important}
                 )
             else:
                 for n in notes:
-                    m = self._meta(n.get("score", 0))
+                    score = n.get("score")
+                    m = self._meta(score if score is not None else 0)
                     sym = n["stock_symbol"].split()[0]
-                    score = n.get("score", 0.0)
                     wl = "⭐" if n.get("watchlist") else "☆"
                     ts = (
                         n["updated_at"].strftime("%d %b")
@@ -424,8 +429,10 @@ html,body,[class*="css"]{font-family:'Mulish',sans-serif!important}
                         pct_color = "🟢" if pct >= 0 else "🔴"
                         price_str = f" • ₹{price:,.0f} {pct_color} {pct:+.1f}%"
 
+                    score_str = f" • {score:.1f}/10" if score is not None else ""
+
                     with st.expander(
-                        f"**{sym}** {wl}{price_str} • {score:.1f}/10 • {ts}",
+                        f"**{sym}** {wl}{price_str}{score_str} • {ts}",
                         expanded=False,
                     ):
                         st.markdown(

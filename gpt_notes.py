@@ -523,9 +523,10 @@ html,body,[class*="css"]{font-family:'Mulish',sans-serif!important}
             )
 
             # ── Normalize toggle ───────────────────────────────────
+            if "gn_normalize" not in st.session_state:
+                st.session_state["gn_normalize"] = False
             normalize = st.toggle(
                 "✂️ Normalize whitespace on Save",
-                value=st.session_state.get("gn_normalize", False),
                 key="gn_normalize",
                 help="When ON: removes extra spaces & collapses excessive blank lines while keeping meaningful structure. When OFF: saves text exactly as typed.",
             )

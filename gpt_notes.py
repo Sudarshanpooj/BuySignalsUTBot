@@ -12,7 +12,7 @@ from psycopg2.extras import RealDictCursor
 #  thread so it NEVER blocks the page from rendering.
 # ══════════════════════════════════════════════════════════════════
 
-_PRICE_KEY  = "gn_price_store"   # {sym: (price, chg, ts)}
+_PRICE_KEY = "gn_price_store"  # {sym: (price, chg, ts)}
 _PRICE_LOCK = threading.Lock()
 
 
@@ -44,7 +44,7 @@ def _background_fetch(syms: list[str]):
                 try:
                     hist = yf.Ticker(sym + suffix).history(period="5d")
                     if not hist.empty and len(hist) >= 2:
-                        p  = round(float(hist["Close"].iloc[-1]), 2)
+                        p = round(float(hist["Close"].iloc[-1]), 2)
                         p0 = round(float(hist["Close"].iloc[-2]), 2)
                         results[sym] = (p, round(((p - p0) / p0) * 100, 2))
                         break
@@ -82,6 +82,7 @@ def _ensure_prices_loading(syms: tuple):
 #  DATABASE
 # ══════════════════════════════════════════════════════════════════
 
+
 class GPTNotesDB:
     def __init__(self, db_config: dict):
         self._cfg = db_config
@@ -116,8 +117,10 @@ class GPTNotesDB:
                     updated_at   TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                 )
             """)
-            for col, dtype in [("watchlist", "BOOLEAN DEFAULT FALSE"),
-                                ("archived",  "BOOLEAN DEFAULT FALSE")]:
+            for col, dtype in [
+                ("watchlist", "BOOLEAN DEFAULT FALSE"),
+                ("archived", "BOOLEAN DEFAULT FALSE"),
+            ]:
                 cur.execute(f"""
                     DO $$ BEGIN
                         ALTER TABLE gpt_notes ADD COLUMN IF NOT EXISTS {col} {dtype};
@@ -149,12 +152,18 @@ class GPTNotesDB:
 
         rows.sort(
             key=lambda x: x["score"] if sort_by == "score" else x[sort_by],
-            reverse=not asc
+            reverse=not asc,
         )
         return rows
 
-    def get_all_notes(self, search=None, sort_by="updated_at", asc=False,
-                      show_archived=False, watchlist_only=False):
+    def get_all_notes(
+        self,
+        search=None,
+        sort_by="updated_at",
+        asc=False,
+        show_archived=False,
+        watchlist_only=False,
+    ):
         return self._query(search or "", sort_by, asc, show_archived, watchlist_only)
 
     # ── write ─────────────────────────────────────────────────────
@@ -164,15 +173,19 @@ class GPTNotesDB:
 
     def add_note(self, symbol, note):
         with self._ensure().cursor() as cur:
-            cur.execute("INSERT INTO gpt_notes (stock_symbol,note) VALUES (%s,%s)",
-                        (self._tag(symbol, note), note))
+            cur.execute(
+                "INSERT INTO gpt_notes (stock_symbol,note) VALUES (%s,%s)",
+                (self._tag(symbol, note), note),
+            )
             self.conn.commit()
         self._query.clear()
 
     def update_note(self, nid, note, symbol):
         with self._ensure().cursor() as cur:
-            cur.execute("UPDATE gpt_notes SET note=%s,stock_symbol=%s,updated_at=%s WHERE id=%s",
-                        (note, self._tag(symbol, note), datetime.now(), nid))
+            cur.execute(
+                "UPDATE gpt_notes SET note=%s,stock_symbol=%s,updated_at=%s WHERE id=%s",
+                (note, self._tag(symbol, note), datetime.now(), nid),
+            )
             self.conn.commit()
         self._query.clear()
 
@@ -184,13 +197,17 @@ class GPTNotesDB:
 
     def toggle_watchlist(self, nid, cur_val):
         with self._ensure().cursor() as cur:
-            cur.execute("UPDATE gpt_notes SET watchlist=%s WHERE id=%s", (not cur_val, nid))
+            cur.execute(
+                "UPDATE gpt_notes SET watchlist=%s WHERE id=%s", (not cur_val, nid)
+            )
             self.conn.commit()
         self._query.clear()
 
     def toggle_archive(self, nid, cur_val):
         with self._ensure().cursor() as cur:
-            cur.execute("UPDATE gpt_notes SET archived=%s WHERE id=%s", (not cur_val, nid))
+            cur.execute(
+                "UPDATE gpt_notes SET archived=%s WHERE id=%s", (not cur_val, nid)
+            )
             self.conn.commit()
         self._query.clear()
 
@@ -199,6 +216,7 @@ class GPTNotesDB:
 #  UI
 # ══════════════════════════════════════════════════════════════════
 
+
 class GPTNotesUI:
     def __init__(self, db: GPTNotesDB):
         self.db = db
@@ -206,24 +224,45 @@ class GPTNotesUI:
     @staticmethod
     def _meta(score):
         if score >= 8:
-            return dict(color="#1d4ed8", bg="rgba(29,78,216,0.12)",
-                        border="rgba(29,78,216,0.35)", label="Strong Institutional",
-                        icon="🔵", bar="#3b82f6")
+            return dict(
+                color="#1d4ed8",
+                bg="rgba(29,78,216,0.12)",
+                border="rgba(29,78,216,0.35)",
+                label="Strong Institutional",
+                icon="🔵",
+                bar="#3b82f6",
+            )
         if score >= 6:
-            return dict(color="#16a34a", bg="rgba(22,163,74,0.12)",
-                        border="rgba(22,163,74,0.35)", label="Good",
-                        icon="🟢", bar="#22c55e")
+            return dict(
+                color="#16a34a",
+                bg="rgba(22,163,74,0.12)",
+                border="rgba(22,163,74,0.35)",
+                label="Good",
+                icon="🟢",
+                bar="#22c55e",
+            )
         if score >= 4:
-            return dict(color="#ca8a04", bg="rgba(202,138,4,0.12)",
-                        border="rgba(202,138,4,0.35)", label="Weak",
-                        icon="🟡", bar="#eab308")
-        return dict(color="#dc2626", bg="rgba(220,38,38,0.12)",
-                    border="rgba(220,38,38,0.35)", label="Avoid",
-                    icon="🔴", bar="#ef4444")
+            return dict(
+                color="#ca8a04",
+                bg="rgba(202,138,4,0.12)",
+                border="rgba(202,138,4,0.35)",
+                label="Weak",
+                icon="🟡",
+                bar="#eab308",
+            )
+        return dict(
+            color="#dc2626",
+            bg="rgba(220,38,38,0.12)",
+            border="rgba(220,38,38,0.35)",
+            label="Avoid",
+            icon="🔴",
+            bar="#ef4444",
+        )
 
     @staticmethod
     def _inject_styles():
-        st.markdown("""
+        st.markdown(
+            """
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Mulish:wght@400;500;600;700;800&display=swap');
 html,body,[class*="css"]{font-family:'Mulish',sans-serif!important}
@@ -251,7 +290,9 @@ html,body,[class*="css"]{font-family:'Mulish',sans-serif!important}
     border-radius:6px;font-weight:600;transition:all 0.2s;cursor:pointer}
 .stButton>button:hover{background:#e5e7eb;border-color:#9ca3af}
 .stButton>button:active{background:#d1d5db}
-</style>""", unsafe_allow_html=True)
+</style>""",
+            unsafe_allow_html=True,
+        )
 
     @staticmethod
     def _price_html(price, chg):
@@ -266,15 +307,18 @@ html,body,[class*="css"]{font-family:'Mulish',sans-serif!important}
         score = n.get("score", 0.0)
         wl = "⭐" if n.get("watchlist") else "☆"
         note_text = n["note"].replace("<", "&lt;").replace(">", "&gt;")
-        ts = (n["updated_at"].strftime("%d %b")
-              if hasattr(n["updated_at"], "strftime") else str(n["updated_at"]))
+        ts = (
+            n["updated_at"].strftime("%d %b")
+            if hasattr(n["updated_at"], "strftime")
+            else str(n["updated_at"])
+        )
         return (
             f"<div class='gn-card'>"
             f"<div style='display:flex;justify-content:space-between;'>"
             f"<div><div class='gn-sym'>{sym} {wl}</div>"
             f"<div style='font-weight:600;color:{m['color']};margin-top:4px;'>{m['icon']} {score:.1f}/10</div></div>"
             f"</div>"
-            f"<div class='gn-bar-wrap'><div class='gn-bar' style='width:{int(score*10)}%;background:{m['bar']};'></div></div>"
+            f"<div class='gn-bar-wrap'><div class='gn-bar' style='width:{int(score * 10)}%;background:{m['bar']};'></div></div>"
             f"<div class='gn-prev'>{note_text}</div>"
             f"<div class='gn-ts'>{ts}</div></div>"
         )
@@ -284,17 +328,16 @@ html,body,[class*="css"]{font-family:'Mulish',sans-serif!important}
         self._inject_styles()
 
         st.markdown(
-            "<div class='gn-header'>🧠 GPT Analysis Notes</div>",
-            unsafe_allow_html=True
+            "<div class='gn-header'>🧠 GPT Analysis Notes</div>", unsafe_allow_html=True
         )
 
         # ── Stats — use cached notes, never blocks ────────────────
         all_notes = self.db.get_all_notes()
-        total  = len(all_notes)
-        strong = sum(1 for n in all_notes if n.get("score",0) >= 8)
-        good   = sum(1 for n in all_notes if 6 <= n.get("score",0) < 8)
-        weak   = sum(1 for n in all_notes if 4 <= n.get("score",0) < 6)
-        avoid  = sum(1 for n in all_notes if n.get("score",0) < 4)
+        total = len(all_notes)
+        strong = sum(1 for n in all_notes if n.get("score", 0) >= 8)
+        good = sum(1 for n in all_notes if 6 <= n.get("score", 0) < 8)
+        weak = sum(1 for n in all_notes if 4 <= n.get("score", 0) < 6)
+        avoid = sum(1 for n in all_notes if n.get("score", 0) < 4)
 
         st.markdown(
             f"<div style='margin-bottom:14px;'>"
@@ -304,23 +347,35 @@ html,body,[class*="css"]{font-family:'Mulish',sans-serif!important}
             f"<span class='gn-chip' style='color:#eab308;border-color:#ca8a0455;'>🟡 {weak} Weak</span>"
             f"<span class='gn-chip' style='color:#ef4444;border-color:#dc262655;'>🔴 {avoid} Avoid</span>"
             f"</div>",
-            unsafe_allow_html=True
+            unsafe_allow_html=True,
         )
 
         # ── Controls ──────────────────────────────────────────────
         c1, c2, c3 = st.columns([3, 1.5, 1.5])
         with c1:
-            search = st.text_input("", placeholder="🔍  Search symbol or content…",
-                                   key="gn_search", label_visibility="collapsed")
+            search = st.text_input(
+                "",
+                placeholder="🔍  Search symbol or content…",
+                key="gn_search",
+                label_visibility="collapsed",
+            )
         with c2:
-            sort_opt = st.selectbox("", ["Latest","Score ↓","Score ↑"],
-                                    key="gn_sort", label_visibility="collapsed")
+            sort_opt = st.selectbox(
+                "",
+                ["Latest", "Score ↓", "Score ↑"],
+                key="gn_sort",
+                label_visibility="collapsed",
+            )
         with c3:
-            filt = st.selectbox("", ["All","Watchlist ⭐","Archived 📦"],
-                                key="gn_filt", label_visibility="collapsed")
+            filt = st.selectbox(
+                "",
+                ["All", "Watchlist ⭐", "Archived 📦"],
+                key="gn_filt",
+                label_visibility="collapsed",
+            )
 
         sort_by = "score" if "Score" in sort_opt else "updated_at"
-        asc     = sort_opt == "Score ↑"
+        asc = sort_opt == "Score ↑"
 
         tab_view, tab_edit = st.tabs(["📄  View Notes", "✍  Add / Edit"])
 
@@ -329,40 +384,64 @@ html,body,[class*="css"]{font-family:'Mulish',sans-serif!important}
         # ══════════════════════════════════
         with tab_view:
             notes = self.db.get_all_notes(
-                search=search, sort_by=sort_by, asc=asc,
-                show_archived=(filt=="Archived 📦"),
-                watchlist_only=(filt=="Watchlist ⭐"),
+                search=search,
+                sort_by=sort_by,
+                asc=asc,
+                show_archived=(filt == "Archived 📦"),
+                watchlist_only=(filt == "Watchlist ⭐"),
             )
 
             if not notes:
-                st.info("📭 No notes found. Try a different search or add new analysis.")
+                st.info(
+                    "📭 No notes found. Try a different search or add new analysis."
+                )
             else:
                 for n in notes:
                     m = self._meta(n.get("score", 0))
                     sym = n["stock_symbol"].split()[0]
                     score = n.get("score", 0.0)
                     wl = "⭐" if n.get("watchlist") else "☆"
-                    ts = (n["updated_at"].strftime("%d %b") if hasattr(n["updated_at"], "strftime") else str(n["updated_at"]))
-                    
+                    ts = (
+                        n["updated_at"].strftime("%d %b")
+                        if hasattr(n["updated_at"], "strftime")
+                        else str(n["updated_at"])
+                    )
+
                     # Fetch price
                     price, pct = _fetch_stock_price(sym)
                     price_str = ""
                     if price is not None:
                         pct_color = "🟢" if pct >= 0 else "🔴"
                         price_str = f" • ₹{price:,.0f} {pct_color} {pct:+.1f}%"
-                    
-                    with st.expander(f"**{sym}** {wl}{price_str} • {score:.1f}/10 • {ts}", expanded=False):
-                        st.markdown(f"<div class='gn-note'>{n['note'].replace('<', '&lt;').replace('>', '&gt;')}</div>", unsafe_allow_html=True)
+
+                    with st.expander(
+                        f"**{sym}** {wl}{price_str} • {score:.1f}/10 • {ts}",
+                        expanded=False,
+                    ):
+                        st.markdown(
+                            f"<div class='gn-note'>{n['note'].replace('<', '&lt;').replace('>', '&gt;')}</div>",
+                            unsafe_allow_html=True,
+                        )
                         b1, b2, b3 = st.columns(3)
-                        if b1.button("✏ Edit", key=f"ge{n['id']}", use_container_width=True):
+                        if b1.button(
+                            "✍️ Edit", key=f"ge{n['id']}", use_container_width=True
+                        ):
                             st.session_state.gn_edit_id = n["id"]
                             st.session_state.gn_edit_sym = n["stock_symbol"].split()[0]
                             st.session_state.gn_edit_txt = n["note"]
                             st.rerun()
-                        if b2.button("⭐" if n.get("watchlist") else "☆", key=f"gw{n['id']}", use_container_width=True):
-                            self.db.toggle_watchlist(n["id"], n.get("watchlist", False)); st.rerun()
-                        if b3.button("🗑 Delete", key=f"gd{n['id']}", use_container_width=True):
-                            self.db.delete_note(n["id"]); st.rerun()
+                        if b2.button(
+                            "⭐" if n.get("watchlist") else "☆",
+                            key=f"gw{n['id']}",
+                            use_container_width=True,
+                        ):
+                            self.db.toggle_watchlist(n["id"], n.get("watchlist", False))
+                            st.rerun()
+                        if b3.button(
+                            "🗑 Delete", key=f"gd{n['id']}", use_container_width=True
+                        ):
+                            self.db.delete_note(n["id"])
+                            st.rerun()
 
         # ══════════════════════════════════
         # EDIT TAB
@@ -370,8 +449,11 @@ html,body,[class*="css"]{font-family:'Mulish',sans-serif!important}
         with tab_edit:
             edit_id = st.session_state.get("gn_edit_id")
             lbl = "✏️ Edit Note" if edit_id else "➕ New Note"
-            st.markdown(f"<h4 style='margin-top:0;color:#1f2937;'>{lbl}</h4>", unsafe_allow_html=True)
-            
+            st.markdown(
+                f"<h4 style='margin-top:0;color:#1f2937;'>{lbl}</h4>",
+                unsafe_allow_html=True,
+            )
+
             # Save/Clear buttons at top
             btn_col1, btn_col2, btn_col3 = st.columns(3)
             save_clicked = False
@@ -397,28 +479,34 @@ html,body,[class*="css"]{font-family:'Mulish',sans-serif!important}
                     st.session_state.gn_edit_txt = ""
                     st.session_state.gn_edit_sym = ""
                     st.rerun()
-            
-            st.divider()
-            
+
+            # st.divider()
+
             # Initialize form fields with session state on load
             sym_val = st.session_state.get("gn_edit_sym", symbol or "")
             txt_val = st.session_state.get("gn_edit_txt", "")
-            
-            target = st.text_input(
-                "Stock Symbol",
-                value=sym_val,
-                key=f"gn_sym_input_{edit_id or 'new'}", placeholder="e.g. KRISHNADEF"
-            ).upper().strip()
+
+            target = (
+                st.text_input(
+                    "Stock Symbol",
+                    value=sym_val,
+                    key=f"gn_sym_input_{edit_id or 'new'}",
+                    placeholder="e.g. STOCK CODE",
+                )
+                .upper()
+                .strip()
+            )
 
             note_text = st.text_area(
                 "Analysis Note",
                 value=txt_val,
-                height=420, key=f"gn_note_input_{edit_id or 'new'}",
-                placeholder="Paste GPT analysis here…\nTip: Include 'Overall: X/10' to auto-score."
+                height=420,
+                key=f"gn_note_input_{edit_id or 'new'}",
+                placeholder="Paste GPT analysis here…\nTip: Include 'Overall: X/10' to auto-score.",
             )
             wc = len(note_text.split()) if note_text.strip() else 0
             st.caption(f"📝 {wc} words · {len(note_text)} characters")
-            
+
             # Handle save action
             if save_clicked:
                 if note_text.strip() and target:
@@ -429,16 +517,18 @@ html,body,[class*="css"]{font-family:'Mulish',sans-serif!important}
                         self.db.add_note(target, note_text)
                         st.session_state.pop(_PRICE_KEY, None)
                         st.session_state.gn_edit_txt = ""
-                    st.success("Saved!"); st.rerun()
+                    st.success("Saved!")
+                    st.rerun()
                 else:
                     st.warning("Enter a symbol and note.")
 
     def _set_edit(self, n):
-        st.session_state.gn_edit_id  = n["id"]
+        st.session_state.gn_edit_id = n["id"]
         st.session_state.gn_edit_txt = n["note"]
         st.session_state.gn_edit_sym = n["stock_symbol"].split()[0]
 
     def _clear_edit(self):
-        st.session_state.gn_edit_id  = None
+        st.session_state.gn_edit_id = None
         st.session_state.gn_edit_txt = ""
         st.session_state.gn_edit_sym = ""
+        

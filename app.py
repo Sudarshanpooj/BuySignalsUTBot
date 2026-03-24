@@ -226,7 +226,7 @@ def get_stock_history():
 def get_matching_stocks():
     """
     Returns stocks that appear in both Notes and Search History
-    with BUY or LONG signals.
+    with BUY or LONG signals, including PE and Market Capital.
     """
     try:
         conn = get_db_connection()
@@ -253,12 +253,36 @@ def get_matching_stocks():
             m = re.search(r'([\d.]+)/10', stock_symbol)
             if m:
                 score = float(m.group(1))
+            
+            # Fetch PE and Market Cap from yfinance
+            pe = ""
+            market_cap = ""
+            try:
+                ticker = yf.Ticker(f"{symbol}.NS")
+                info = ticker.info
+                if "trailingPE" in info and info["trailingPE"]:
+                    pe = f"{info['trailingPE']:.1f}"
+                if "marketCap" in info and info["marketCap"]:
+                    market_cap = f"{info['marketCap'] / 1e9:.2f}B" if info['marketCap'] >= 1e9 else f"{info['marketCap'] / 1e6:.0f}M"
+            except:
+                pass
+            
             result.append({
                 "Symbol": symbol,
                 "Score": score if score is not None else "",
                 "Signal": signal,
-                "Date": pd.to_datetime(date_checked).strftime("%d %b %I:%M %p") if date_checked else "",
+                "PE": pe,
+                "Market Cap": market_cap,
             })
+        
+        # Sort by Score highest to lowest
+        result_df = pd.DataFrame(result)
+        if "Score" in result_df.columns:
+            result_df["Score_numeric"] = pd.to_numeric(result_df["Score"], errors="coerce")
+            result_df = result_df.sort_values("Score_numeric", ascending=False, na_position="last")
+            result_df = result_df.drop("Score_numeric", axis=1)
+            result = result_df.to_dict("records")
+        
         return result
     except Exception as e:
         print(f"Get Matching Stocks Error: {e}")
@@ -968,9 +992,6 @@ def main():
 
                 if 'Score' in match_df.columns:
                     match_df['Score'] = match_df['Score'].apply(
-                        lambda x: f"{x:.1f}" if isinstance(x, (int, float)) else x)
-                if 'PE' in match_df.columns:
-                    match_df['PE'] = match_df['PE'].apply(
                         lambda x: f"{x:.1f}" if isinstance(x, (int, float)) else x)
 
                 st.dataframe(match_df.style.map(_color_match_signal, subset=["Signal"]),

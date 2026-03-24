@@ -521,23 +521,70 @@ html,body,[class*="css"]{font-family:'Mulish',sans-serif!important}
                 key=f"gn_note_input_{edit_id or 'new'}",
                 placeholder="Paste GPT analysis here…\nTip: Include 'Overall: X/10' to auto-score.",
             )
+
+            # ── Normalize toggle ───────────────────────────────────
+            normalize = st.toggle(
+                "✂️ Normalize whitespace on Save",
+                value=st.session_state.get("gn_normalize", False),
+                key="gn_normalize",
+                help="When ON: removes extra spaces & collapses excessive blank lines while keeping meaningful structure. When OFF: saves text exactly as typed.",
+            )
+
             wc = len(note_text.split()) if note_text.strip() else 0
             st.caption(f"📝 {wc} words · {len(note_text)} characters")
 
             # Handle save action
             if save_clicked:
                 if note_text.strip() and target:
+                    final_text = self._normalize_whitespace(note_text) if normalize else note_text
                     if edit_id:
-                        self.db.update_note(edit_id, note_text, target)
+                        self.db.update_note(edit_id, final_text, target)
                         self._clear_edit()
                     else:
-                        self.db.add_note(target, note_text)
+                        self.db.add_note(target, final_text)
                         st.session_state.pop(_PRICE_KEY, None)
                         st.session_state.gn_edit_txt = ""
                     st.success("Saved!")
                     st.rerun()
                 else:
                     st.warning("Enter a symbol and note.")
+
+    @staticmethod
+    def _normalize_whitespace(text: str) -> str:
+        """
+        Normalize whitespace in note text:
+        - Strip trailing spaces from each line
+        - Collapse runs of 3+ blank lines down to 2 blank lines
+        - Collapse multiple spaces within a line to a single space
+          (but preserve leading indentation structure)
+        - Strip overall leading/trailing blank lines
+        """
+        lines = text.splitlines()
+        cleaned = []
+        blank_run = 0
+        for line in lines:
+            stripped = line.rstrip()
+            # Collapse multiple inline spaces (not leading spaces)
+            leading = len(stripped) - len(stripped.lstrip())
+            indent = stripped[:leading]
+            body = re.sub(r" {2,}", " ", stripped[leading:])
+            stripped = indent + body
+
+            if stripped == "":
+                blank_run += 1
+                if blank_run <= 1:          # allow at most one consecutive blank line
+                    cleaned.append("")
+            else:
+                blank_run = 0
+                cleaned.append(stripped)
+
+        # Remove leading / trailing blank lines
+        while cleaned and cleaned[0] == "":
+            cleaned.pop(0)
+        while cleaned and cleaned[-1] == "":
+            cleaned.pop()
+
+        return "\n".join(cleaned)
 
     def _set_edit(self, n):
         st.session_state.gn_edit_id = n["id"]

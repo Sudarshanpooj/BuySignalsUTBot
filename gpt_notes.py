@@ -130,14 +130,12 @@ class GPTNotesDB:
                 updated_at   TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             )
         """)
-        for col, dtype in [
-            ("watchlist", "BOOLEAN DEFAULT FALSE"),
-            ("archived",  "BOOLEAN DEFAULT FALSE"),
+        for stmt in [
+            "ALTER TABLE gpt_notes ADD COLUMN IF NOT EXISTS watchlist BOOLEAN DEFAULT FALSE",
+            "ALTER TABLE gpt_notes ADD COLUMN IF NOT EXISTS archived BOOLEAN DEFAULT FALSE",
         ]:
             try:
-                conn.execute(
-                    f"ALTER TABLE gpt_notes ADD COLUMN IF NOT EXISTS {col} {dtype}"
-                )
+                conn.execute(stmt)
             except Exception:
                 pass
         conn.commit()

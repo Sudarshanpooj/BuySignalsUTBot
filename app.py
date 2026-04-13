@@ -664,7 +664,7 @@ def create_ema_chart(data, symbol):
 @st.cache_resource
 def _get_notes_ui():
     """Cached once per session — avoids reconnecting and re-migrating on every render."""
-    db = GPTNotesDB({"dsn": os.environ.get("DATABASE_URL")})
+    db = GPTNotesDB()
     return GPTNotesUI(db)
 
 

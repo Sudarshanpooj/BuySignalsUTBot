@@ -1,11 +1,12 @@
 import re
 import threading
+import time
 from datetime import datetime
+from pathlib import Path
 
-import psycopg2
+import duckdb
 import streamlit as st
 import yfinance as yf
-from psycopg2.extras import RealDictCursor
 
 # ══════════════════════════════════════════════════════════════════
 #  PRICE CACHE  —  lives in st.session_state, filled by a background
@@ -83,50 +84,63 @@ def _ensure_prices_loading(syms: tuple):
 # ══════════════════════════════════════════════════════════════════
 
 
+_DB_PATH = "data/gpt_notes.duckdb"
+
+
 class GPTNotesDB:
-    def __init__(self, db_config: dict):
-        self._cfg = db_config
-        self._connect()
+    def __init__(self, db_path: str = _DB_PATH):
+        self._db_path = db_path
+        Path(db_path).parent.mkdir(parents=True, exist_ok=True)
+        self._connect_with_retry()
         self._migrate()
 
-    def _connect(self):
-        c = self._cfg
-        self.conn = psycopg2.connect(c["dsn"]) if "dsn" in c else psycopg2.connect(**c)
+    def _connect_with_retry(self, retries: int = 5, delay: float = 2.0):
+        last_err = None
+        for attempt in range(retries):
+            try:
+                self.conn = duckdb.connect(self._db_path)
+                self.conn.execute("SELECT 1")
+                return
+            except Exception as e:
+                last_err = e
+                if attempt < retries - 1:
+                    time.sleep(delay)
+        raise RuntimeError(
+            f"Failed to connect to DuckDB after {retries} attempts: {last_err}"
+        )
 
     def _ensure(self):
         try:
-            if self.conn.closed:
-                self._connect()
-            else:
-                with self.conn.cursor() as cur:
-                    cur.execute("SELECT 1")
+            self.conn.execute("SELECT 1")
         except Exception:
-            self._connect()
+            self._connect_with_retry()
         return self.conn
 
     def _migrate(self):
-        with self._ensure().cursor() as cur:
-            cur.execute("""
-                CREATE TABLE IF NOT EXISTS gpt_notes (
-                    id           SERIAL PRIMARY KEY,
-                    stock_symbol TEXT NOT NULL,
-                    note         TEXT NOT NULL,
-                    watchlist    BOOLEAN DEFAULT FALSE,
-                    archived     BOOLEAN DEFAULT FALSE,
-                    created_at   TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                    updated_at   TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        conn = self._ensure()
+        conn.execute("CREATE SEQUENCE IF NOT EXISTS gpt_notes_id_seq START 1")
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS gpt_notes (
+                id           INTEGER DEFAULT nextval('gpt_notes_id_seq') PRIMARY KEY,
+                stock_symbol TEXT NOT NULL,
+                note         TEXT NOT NULL,
+                watchlist    BOOLEAN DEFAULT FALSE,
+                archived     BOOLEAN DEFAULT FALSE,
+                created_at   TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at   TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+        for col, dtype in [
+            ("watchlist", "BOOLEAN DEFAULT FALSE"),
+            ("archived",  "BOOLEAN DEFAULT FALSE"),
+        ]:
+            try:
+                conn.execute(
+                    f"ALTER TABLE gpt_notes ADD COLUMN IF NOT EXISTS {col} {dtype}"
                 )
-            """)
-            for col, dtype in [
-                ("watchlist", "BOOLEAN DEFAULT FALSE"),
-                ("archived", "BOOLEAN DEFAULT FALSE"),
-            ]:
-                cur.execute(f"""
-                    DO $$ BEGIN
-                        ALTER TABLE gpt_notes ADD COLUMN IF NOT EXISTS {col} {dtype};
-                    EXCEPTION WHEN duplicate_column THEN NULL; END $$
-                """)
-            self.conn.commit()
+            except Exception:
+                pass
+        conn.commit()
 
     # ── read ──────────────────────────────────────────────────────
     @st.cache_data(ttl=60, show_spinner=False)
@@ -138,13 +152,14 @@ class GPTNotesDB:
         if watchlist_only:
             conds.append("watchlist = TRUE")
         if search and search.strip():
-            conds.append("(stock_symbol ILIKE %s OR note ILIKE %s)")
+            conds.append("(stock_symbol ILIKE ? OR note ILIKE ?)")
             params += [f"%{search}%", f"%{search}%"]
         where = ("WHERE " + " AND ".join(conds)) if conds else ""
 
-        with _self._ensure().cursor(cursor_factory=RealDictCursor) as cur:
-            cur.execute(f"SELECT * FROM gpt_notes {where}", params)
-            rows = [dict(r) for r in cur.fetchall()]
+        conn = _self._ensure()
+        result = conn.execute(f"SELECT * FROM gpt_notes {where}", params)
+        cols = [desc[0] for desc in result.description]
+        rows = [dict(zip(cols, row)) for row in result.fetchall()]
 
         for r in rows:
             m = re.search(r"([\d.]+)/10", r["stock_symbol"])
@@ -172,43 +187,43 @@ class GPTNotesDB:
         return f"{symbol} {m.group(1)}" if m else symbol
 
     def add_note(self, symbol, note):
-        with self._ensure().cursor() as cur:
-            cur.execute(
-                "INSERT INTO gpt_notes (stock_symbol,note) VALUES (%s,%s)",
-                (self._tag(symbol, note), note),
-            )
-            self.conn.commit()
+        conn = self._ensure()
+        conn.execute(
+            "INSERT INTO gpt_notes (stock_symbol, note) VALUES (?, ?)",
+            (self._tag(symbol, note), note),
+        )
+        conn.commit()
         self._query.clear()
 
     def update_note(self, nid, note, symbol):
-        with self._ensure().cursor() as cur:
-            cur.execute(
-                "UPDATE gpt_notes SET note=%s,stock_symbol=%s,updated_at=%s WHERE id=%s",
-                (note, self._tag(symbol, note), datetime.now(), nid),
-            )
-            self.conn.commit()
+        conn = self._ensure()
+        conn.execute(
+            "UPDATE gpt_notes SET note=?, stock_symbol=?, updated_at=? WHERE id=?",
+            (note, self._tag(symbol, note), datetime.now(), nid),
+        )
+        conn.commit()
         self._query.clear()
 
     def delete_note(self, nid):
-        with self._ensure().cursor() as cur:
-            cur.execute("DELETE FROM gpt_notes WHERE id=%s", (nid,))
-            self.conn.commit()
+        conn = self._ensure()
+        conn.execute("DELETE FROM gpt_notes WHERE id=?", (nid,))
+        conn.commit()
         self._query.clear()
 
     def toggle_watchlist(self, nid, cur_val):
-        with self._ensure().cursor() as cur:
-            cur.execute(
-                "UPDATE gpt_notes SET watchlist=%s WHERE id=%s", (not cur_val, nid)
-            )
-            self.conn.commit()
+        conn = self._ensure()
+        conn.execute(
+            "UPDATE gpt_notes SET watchlist=? WHERE id=?", (not cur_val, nid)
+        )
+        conn.commit()
         self._query.clear()
 
     def toggle_archive(self, nid, cur_val):
-        with self._ensure().cursor() as cur:
-            cur.execute(
-                "UPDATE gpt_notes SET archived=%s WHERE id=%s", (not cur_val, nid)
-            )
-            self.conn.commit()
+        conn = self._ensure()
+        conn.execute(
+            "UPDATE gpt_notes SET archived=? WHERE id=?", (not cur_val, nid)
+        )
+        conn.commit()
         self._query.clear()
 
 

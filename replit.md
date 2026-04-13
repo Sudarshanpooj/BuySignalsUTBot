@@ -48,8 +48,18 @@ Preferred communication style: Simple, everyday language.
 - **mplfinance**: Specialized financial charting
 - **streamlit**: Web application framework
 - **requests**: HTTP client for API calls
+- **duckdb**: Embedded file-based database for GPT Notes storage (no server required)
+- **psycopg2**: PostgreSQL client used for the main app stock history tables
 
 ### Infrastructure Dependencies
 - **Python Runtime**: Core application runtime
 - **Web Browser**: Client-side rendering of Streamlit interface
 - **Internet Connection**: Required for real-time data fetching from Yahoo Finance
+
+## GPT Notes Storage
+
+GPT Notes uses a local **DuckDB** file at `data/gpt_notes.duckdb`. This is an embedded database — no external server or connection string required — making it resilient to cloud connectivity issues.
+
+- The `data/` directory and database file are created automatically on first use.
+- Connection uses a 5-attempt retry loop with 2-second delays between retries.
+- All write operations (add, update, delete, watchlist, archive) explicitly commit and clear the Streamlit query cache so the view refreshes immediately.

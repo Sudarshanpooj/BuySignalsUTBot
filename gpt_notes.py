@@ -89,11 +89,20 @@ _DB_PATH = "data/gpt_notes.duckdb"
 
 class GPTNotesDB:
     def __init__(self, db_path: str = _DB_PATH):
-        self._db_path = db_path
-        self._needs_rebuild = False
-        Path(db_path).parent.mkdir(parents=True, exist_ok=True)
+        self._db_path = str(Path(db_path).resolve())
+        Path(self._db_path).parent.mkdir(parents=True, exist_ok=True)
         self._connect_with_retry()
         self._migrate()
+
+    def _purge_wal_files(self):
+        """Remove stale WAL/lock files so DuckDB can start fresh."""
+        for suffix in (".wal", ".tmp", ".shm", ".lock"):
+            p = Path(f"{self._db_path}{suffix}")
+            if p.exists():
+                try:
+                    p.unlink()
+                except Exception:
+                    pass
 
     def _connect_with_retry(self, retries: int = 5, delay: float = 2.0):
         last_err = None
@@ -104,8 +113,13 @@ class GPTNotesDB:
                 return
             except Exception as e:
                 last_err = e
-                if "Failure while replaying WAL file" in str(e):
-                    self._needs_rebuild = True
+                err_str = str(e)
+                if "Failure while replaying WAL file" in err_str or "No such file or directory" in err_str:
+                    try:
+                        self.conn.close()
+                    except Exception:
+                        pass
+                    self._purge_wal_files()
                 if attempt < retries - 1:
                     time.sleep(delay)
         raise RuntimeError(
@@ -121,15 +135,6 @@ class GPTNotesDB:
 
     def _migrate(self):
         conn = self._ensure()
-        if self._needs_rebuild:
-            conn.close()
-            for suffix in (".wal", ".tmp", ".shm"):
-                p = Path(f"{self._db_path}{suffix}")
-                if p.exists():
-                    p.unlink()
-            self._needs_rebuild = False
-            self._connect_with_retry()
-            conn = self._ensure()
         conn.execute("CREATE SEQUENCE IF NOT EXISTS gpt_notes_id_seq START 1")
         conn.execute("""
             CREATE TABLE IF NOT EXISTS gpt_notes (

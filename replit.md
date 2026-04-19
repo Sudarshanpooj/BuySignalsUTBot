@@ -48,8 +48,7 @@ Preferred communication style: Simple, everyday language.
 - **mplfinance**: Specialized financial charting
 - **streamlit**: Web application framework
 - **requests**: HTTP client for API calls
-- **duckdb**: Embedded file-based database for GPT Notes storage (no server required)
-- **psycopg2**: PostgreSQL client used for the main app stock history tables
+- **psycopg2**: PostgreSQL client for all database operations (StockHistory, Watchlist, GPT Notes)
 
 ### Infrastructure Dependencies
 - **Python Runtime**: Core application runtime
@@ -58,8 +57,9 @@ Preferred communication style: Simple, everyday language.
 
 ## GPT Notes Storage
 
-GPT Notes uses a local **DuckDB** file at `data/gpt_notes.duckdb`. This is an embedded database — no external server or connection string required — making it resilient to cloud connectivity issues.
+GPT Notes uses the same **PostgreSQL** database (`DATABASE_URL` env var) as the rest of the app. The `gpt_notes` table stores all notes, watchlist flags, and archive flags.
 
-- The `data/` directory and database file are created automatically on first use.
-- Connection uses a 5-attempt retry loop with 2-second delays between retries.
+- `GPTNotesDB` in `gpt_notes.py` manages its own psycopg2 connection with auto-reconnect.
+- `_migrate()` runs on startup to ensure the table and columns exist.
 - All write operations (add, update, delete, watchlist, archive) explicitly commit and clear the Streamlit query cache so the view refreshes immediately.
+- DuckDB has been fully removed from the project.

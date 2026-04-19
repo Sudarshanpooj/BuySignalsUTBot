@@ -1,10 +1,11 @@
+import os
 import re
 import threading
 import time
 from datetime import datetime
-from pathlib import Path
 
-import duckdb
+import psycopg2
+import psycopg2.extras
 import streamlit as st
 import yfinance as yf
 
@@ -80,82 +81,63 @@ def _ensure_prices_loading(syms: tuple):
 
 
 # ══════════════════════════════════════════════════════════════════
-#  DATABASE
+#  DATABASE  (PostgreSQL via psycopg2)
 # ══════════════════════════════════════════════════════════════════
 
 
-_DB_PATH = "data/gpt_notes.duckdb"
-
-
 class GPTNotesDB:
-    def __init__(self, db_path: str = _DB_PATH):
-        self._db_path = str(Path(db_path).resolve())
-        Path(self._db_path).parent.mkdir(parents=True, exist_ok=True)
-        self._connect_with_retry()
+    def __init__(self):
+        self._db_url = os.environ.get("DATABASE_URL")
+        self._conn = None
+        self._connect()
         self._migrate()
 
-    def _purge_wal_files(self):
-        """Remove stale WAL/lock files so DuckDB can start fresh."""
-        for suffix in (".wal", ".tmp", ".shm", ".lock"):
-            p = Path(f"{self._db_path}{suffix}")
-            if p.exists():
-                try:
-                    p.unlink()
-                except Exception:
-                    pass
-
-    def _connect_with_retry(self, retries: int = 5, delay: float = 2.0):
-        last_err = None
-        for attempt in range(retries):
-            try:
-                self.conn = duckdb.connect(self._db_path)
-                self.conn.execute("SELECT 1")
-                return
-            except Exception as e:
-                last_err = e
-                err_str = str(e)
-                if "Failure while replaying WAL file" in err_str or "No such file or directory" in err_str:
-                    try:
-                        self.conn.close()
-                    except Exception:
-                        pass
-                    self._purge_wal_files()
-                if attempt < retries - 1:
-                    time.sleep(delay)
-        raise RuntimeError(
-            f"Failed to connect to DuckDB after {retries} attempts: {last_err}"
-        )
+    def _connect(self):
+        self._conn = psycopg2.connect(self._db_url)
+        self._conn.autocommit = False
 
     def _ensure(self):
+        """Return a live connection, reconnecting if necessary."""
         try:
-            self.conn.execute("SELECT 1")
+            if self._conn is None or self._conn.closed:
+                self._connect()
+            else:
+                with self._conn.cursor() as cur:
+                    cur.execute("SELECT 1")
         except Exception:
-            self._connect_with_retry()
-        return self.conn
+            try:
+                self._connect()
+            except Exception as e:
+                raise RuntimeError(f"Cannot connect to PostgreSQL: {e}")
+        return self._conn
 
     def _migrate(self):
         conn = self._ensure()
-        conn.execute("CREATE SEQUENCE IF NOT EXISTS gpt_notes_id_seq START 1")
-        conn.execute("""
-            CREATE TABLE IF NOT EXISTS gpt_notes (
-                id           INTEGER DEFAULT nextval('gpt_notes_id_seq') PRIMARY KEY,
-                stock_symbol TEXT NOT NULL,
-                note         TEXT NOT NULL,
-                watchlist    BOOLEAN DEFAULT FALSE,
-                archived     BOOLEAN DEFAULT FALSE,
-                created_at   TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                updated_at   TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-            )
-        """)
-        for stmt in [
-            "ALTER TABLE gpt_notes ADD COLUMN IF NOT EXISTS watchlist BOOLEAN DEFAULT FALSE",
-            "ALTER TABLE gpt_notes ADD COLUMN IF NOT EXISTS archived BOOLEAN DEFAULT FALSE",
-        ]:
-            try:
-                conn.execute(stmt)
-            except Exception:
-                pass
-        conn.commit()
+        try:
+            with conn.cursor() as cur:
+                cur.execute("""
+                    CREATE TABLE IF NOT EXISTS gpt_notes (
+                        id           SERIAL PRIMARY KEY,
+                        stock_symbol TEXT NOT NULL,
+                        note         TEXT NOT NULL,
+                        watchlist    BOOLEAN DEFAULT FALSE,
+                        archived     BOOLEAN DEFAULT FALSE,
+                        created_at   TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                        updated_at   TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                    )
+                """)
+                for col_sql in [
+                    "ALTER TABLE gpt_notes ADD COLUMN IF NOT EXISTS watchlist BOOLEAN DEFAULT FALSE",
+                    "ALTER TABLE gpt_notes ADD COLUMN IF NOT EXISTS archived BOOLEAN DEFAULT FALSE",
+                ]:
+                    try:
+                        cur.execute(col_sql)
+                    except Exception:
+                        conn.rollback()
+            conn.commit()
+        except Exception as e:
+            conn.rollback()
+            raise RuntimeError(f"Migration failed: {e}")
 
     # ── read ──────────────────────────────────────────────────────
     @st.cache_data(ttl=60, show_spinner=False)
@@ -167,21 +149,27 @@ class GPTNotesDB:
         if watchlist_only:
             conds.append("watchlist = TRUE")
         if search and search.strip():
-            conds.append("(stock_symbol ILIKE ? OR note ILIKE ?)")
+            conds.append("(stock_symbol ILIKE %s OR note ILIKE %s)")
             params += [f"%{search}%", f"%{search}%"]
         where = ("WHERE " + " AND ".join(conds)) if conds else ""
 
         conn = _self._ensure()
-        result = conn.execute(f"SELECT * FROM gpt_notes {where}", params)
-        cols = [desc[0] for desc in result.description]
-        rows = [dict(zip(cols, row)) for row in result.fetchall()]
+        try:
+            with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+                cur.execute(f"SELECT * FROM gpt_notes {where}", params or None)
+                rows = [dict(r) for r in cur.fetchall()]
+        except Exception:
+            conn.rollback()
+            raise
 
         for r in rows:
             m = re.search(r"([\d.]+)/10", r["stock_symbol"])
             r["score"] = float(m.group(1)) if m else None
 
         rows.sort(
-            key=lambda x: (x["score"] is not None, x["score"] or 0) if sort_by == "score" else (True, x[sort_by]),
+            key=lambda x: (x["score"] is not None, x["score"] or 0)
+            if sort_by == "score"
+            else (True, x[sort_by]),
             reverse=not asc,
         )
         return rows
@@ -203,42 +191,69 @@ class GPTNotesDB:
 
     def add_note(self, symbol, note):
         conn = self._ensure()
-        conn.execute(
-            "INSERT INTO gpt_notes (stock_symbol, note) VALUES (?, ?)",
-            (self._tag(symbol, note), note),
-        )
-        conn.commit()
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "INSERT INTO gpt_notes (stock_symbol, note) VALUES (%s, %s)",
+                    (self._tag(symbol, note), note),
+                )
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
         self._query.clear()
 
     def update_note(self, nid, note, symbol):
         conn = self._ensure()
-        conn.execute(
-            "UPDATE gpt_notes SET note=?, stock_symbol=?, updated_at=? WHERE id=?",
-            (note, self._tag(symbol, note), datetime.now(), nid),
-        )
-        conn.commit()
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "UPDATE gpt_notes SET note=%s, stock_symbol=%s, updated_at=%s WHERE id=%s",
+                    (note, self._tag(symbol, note), datetime.now(), nid),
+                )
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
         self._query.clear()
 
     def delete_note(self, nid):
         conn = self._ensure()
-        conn.execute("DELETE FROM gpt_notes WHERE id=?", (nid,))
-        conn.commit()
+        try:
+            with conn.cursor() as cur:
+                cur.execute("DELETE FROM gpt_notes WHERE id=%s", (nid,))
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
         self._query.clear()
 
     def toggle_watchlist(self, nid, cur_val):
         conn = self._ensure()
-        conn.execute(
-            "UPDATE gpt_notes SET watchlist=? WHERE id=?", (not cur_val, nid)
-        )
-        conn.commit()
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "UPDATE gpt_notes SET watchlist=%s WHERE id=%s",
+                    (not cur_val, nid),
+                )
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
         self._query.clear()
 
     def toggle_archive(self, nid, cur_val):
         conn = self._ensure()
-        conn.execute(
-            "UPDATE gpt_notes SET archived=? WHERE id=?", (not cur_val, nid)
-        )
-        conn.commit()
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "UPDATE gpt_notes SET archived=%s WHERE id=%s",
+                    (not cur_val, nid),
+                )
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
         self._query.clear()
 
 
@@ -527,9 +542,6 @@ html,body,[class*="css"]{font-family:'Mulish',sans-serif!important}
                     st.session_state.gn_edit_sym = ""
                     st.rerun()
 
-            # st.divider()
-
-            # Initialize form fields with session state on load
             sym_val = st.session_state.get("gn_edit_sym", symbol or "")
             txt_val = st.session_state.get("gn_edit_txt", "")
 
@@ -595,7 +607,6 @@ html,body,[class*="css"]{font-family:'Mulish',sans-serif!important}
         blank_run = 0
         for line in lines:
             stripped = line.rstrip()
-            # Collapse multiple inline spaces (not leading spaces)
             leading = len(stripped) - len(stripped.lstrip())
             indent = stripped[:leading]
             body = re.sub(r" {2,}", " ", stripped[leading:])
@@ -603,13 +614,12 @@ html,body,[class*="css"]{font-family:'Mulish',sans-serif!important}
 
             if stripped == "":
                 blank_run += 1
-                if blank_run <= 1:          # allow at most one consecutive blank line
+                if blank_run <= 1:
                     cleaned.append("")
             else:
                 blank_run = 0
                 cleaned.append(stripped)
 
-        # Remove leading / trailing blank lines
         while cleaned and cleaned[0] == "":
             cleaned.pop(0)
         while cleaned and cleaned[-1] == "":
@@ -626,4 +636,3 @@ html,body,[class*="css"]{font-family:'Mulish',sans-serif!important}
         st.session_state.gn_edit_id = None
         st.session_state.gn_edit_txt = ""
         st.session_state.gn_edit_sym = ""
-        

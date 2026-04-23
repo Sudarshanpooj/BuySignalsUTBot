@@ -622,13 +622,6 @@ def create_mplfinance_chart(data, symbol, key_value, atr_period):
     chart_data = chart_data.drop(columns=["Date"])
     n = len(chart_data)
 
-    # ── Volume: base / spikes / moving average ─────────────────
-    volume = chart_data["Volume"]
-    vol_ma = volume.rolling(20, min_periods=1).mean()
-    spike_mask = volume > volume.mean() * 2
-    base_vol = volume.where(~spike_mask)
-    spike_vol = volume.where(spike_mask)
-
     # ── Limit signal markers to last 5 of each kind ────────────
     buy_recent = chart_data["Buy_Signal"].dropna().tail(5)
     sell_recent = chart_data["Sell_Signal"].dropna().tail(5)
@@ -644,17 +637,6 @@ def create_mplfinance_chart(data, symbol, key_value, atr_period):
             color="black",
             width=0.8,
             alpha=0.5,
-        ),
-        mpf.make_addplot(
-            base_vol, type="bar", panel=1, color="steelblue",
-            alpha=0.3, ylabel="Volume", width=0.8,
-        ),
-        mpf.make_addplot(
-            spike_vol, type="bar", panel=1, color="orange",
-            alpha=0.8, width=0.8,
-        ),
-        mpf.make_addplot(
-            vol_ma, type="line", panel=1, color="gray", width=1.0, alpha=0.7,
         ),
     ]
     if buy_plot.notna().any():
@@ -692,8 +674,7 @@ def create_mplfinance_chart(data, symbol, key_value, atr_period):
         addplot=aps,
         ylabel="Price",
         figsize=(13, 7),
-        volume=False,
-        panel_ratios=(3, 1),
+        volume=True,
         returnfig=True,
         warn_too_much_data=10000,
         update_width_config=dict(candle_width=0.8),

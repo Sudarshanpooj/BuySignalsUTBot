@@ -74,6 +74,10 @@ st.markdown(
         border-radius: 10px;
         border: none;
     }
+    /* Auto-uppercase visual display for the Stock Code input */
+    input[placeholder="Stock Code"] {
+        text-transform: uppercase;
+    }
     </style>
     """,
     unsafe_allow_html=True,
@@ -118,41 +122,66 @@ def delete_from_watchlist(symbol, conn):
         print("Delete Watchlist Error:", e)
 
 
-@st.cache_resource
+_DB_CONN = None
+
+
+def _open_db_connection():
+    """Open a fresh PostgreSQL connection with retry, run startup setup."""
+    global _DB_CONN
+    last_err = None
+    for attempt in range(5):
+        try:
+            _DB_CONN = psycopg2.connect(
+                os.environ.get("DATABASE_URL"), connect_timeout=10
+            )
+            with _DB_CONN.cursor() as cur:
+                cur.execute("SET TIME ZONE 'Asia/Kolkata';")
+                cur.execute("""
+                    CREATE TABLE IF NOT EXISTS StockHistory (
+                        symbol TEXT PRIMARY KEY,
+                        latest_signal TEXT,
+                        date_checked TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                    );
+                """)
+                cur.execute("""
+                    CREATE INDEX IF NOT EXISTS idx_date_checked
+                    ON StockHistory(date_checked DESC);
+                """)
+            _DB_CONN.commit()
+            return _DB_CONN
+        except Exception as e:
+            last_err = e
+            if attempt < 4:
+                time.sleep(2)
+    raise RuntimeError(f"Failed to connect to PostgreSQL: {last_err}")
+
+
 def get_db_connection():
-    conn = psycopg2.connect(os.environ.get("DATABASE_URL"))
-    # Ensure table exists on startup
-    try:
-        with conn.cursor() as cur:
-            cur.execute("SET TIME ZONE 'Asia/Kolkata';")
-            cur.execute("""
-                CREATE TABLE IF NOT EXISTS StockHistory (
-                    symbol TEXT PRIMARY KEY,
-                    latest_signal TEXT,
-                    date_checked TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-                );
-            """)
-            cur.execute("""
-                CREATE INDEX IF NOT EXISTS idx_date_checked
-                ON StockHistory(date_checked DESC);
-            """)
-        conn.commit()
-    except Exception as e:
-        conn.rollback()
-        print(f"Startup DB Error: {e}")
-    return conn
-
-
-def save_stock_history(symbol, signal, conn):
     """
-    Insert or update stock history record.
+    Return a live PostgreSQL connection. Re-opens if the cached one
+    is closed or unhealthy. This protects against `connection already closed`
+    errors that happen when a long-lived connection is dropped server-side.
+    """
+    global _DB_CONN
+    try:
+        if _DB_CONN is None or _DB_CONN.closed:
+            return _open_db_connection()
+        with _DB_CONN.cursor() as cur:
+            cur.execute("SELECT 1")
+        return _DB_CONN
+    except Exception:
+        try:
+            if _DB_CONN is not None:
+                _DB_CONN.close()
+        except Exception:
+            pass
+        return _open_db_connection()
 
-    Features:
-    - Normalizes symbol (removes .NS, .BO)
-    - Stores latest signal (BUY/SELL)
-    - Prevents duplicate symbols (updates instead)
-    - Keeps only latest 50 entries
-    - Ensures index exists for performance
+
+def save_stock_history(symbol, signal, conn=None):
+    """
+    Insert or update stock history record. Reconnects automatically if the
+    cached connection is closed.
     """
 
     # Normalize symbol by removing common suffixes
@@ -160,6 +189,9 @@ def save_stock_history(symbol, signal, conn):
     for suffix in [".NS", ".BO"]:
         if clean_symbol.endswith(suffix):
             clean_symbol = clean_symbol[: -len(suffix)]
+
+    # Always grab a guaranteed-live connection
+    conn = get_db_connection()
 
     try:
         with conn.cursor() as cur:

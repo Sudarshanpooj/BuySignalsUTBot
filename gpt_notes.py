@@ -434,20 +434,25 @@ html,body,[class*="css"]{font-family:'Mulish',sans-serif!important}
         with c2:
             sort_opt = st.selectbox(
                 "",
-                ["Latest", "Score ↓", "Score ↑"],
+                ["Latest", "Score ↓", "Score ↑", "Price Chng % ↓", "Price Chng % ↑"],
                 key="gn_sort",
                 label_visibility="collapsed",
             )
         with c3:
             filt = st.selectbox(
                 "",
-                ["All", "Watchlist ⭐", "Archived 📦"],
+                ["All", "Watchlist ⭐"],
                 key="gn_filt",
                 label_visibility="collapsed",
             )
 
-        sort_by = "score" if "Score" in sort_opt else "updated_at"
-        asc = sort_opt == "Score ↑"
+        if "Score" in sort_opt:
+            sort_by = "score"
+        elif "Price Chng" in sort_opt:
+            sort_by = "updated_at"  # placeholder for DB query; re-sort after price fetch
+        else:
+            sort_by = "updated_at"
+        asc = sort_opt in ("Score ↑", "Price Chng % ↑")
 
         tab_view, tab_edit = st.tabs(["📄  View Notes", "✍  Add / Edit"])
 
@@ -459,9 +464,20 @@ html,body,[class*="css"]{font-family:'Mulish',sans-serif!important}
                 search=search,
                 sort_by=sort_by,
                 asc=asc,
-                show_archived=(filt == "Archived 📦"),
+                show_archived=False,
                 watchlist_only=(filt == "Watchlist ⭐"),
             )
+
+            # Re-sort by price change % if requested
+            if "Price Chng" in sort_opt and notes:
+                for n in notes:
+                    sym_for_price = n["stock_symbol"].split()[0]
+                    _, pct = _fetch_stock_price(sym_for_price)
+                    n["_pct"] = pct
+                notes.sort(
+                    key=lambda x: (x.get("_pct") is not None, x.get("_pct") or 0),
+                    reverse=not asc,
+                )
 
             if not notes:
                 st.info(
@@ -528,25 +544,41 @@ html,body,[class*="css"]{font-family:'Mulish',sans-serif!important}
                 unsafe_allow_html=True,
             )
 
+            sym_widget_key = f"gn_sym_input_{edit_id or 'new'}"
+            note_widget_key = f"gn_note_input_{edit_id or 'new'}"
+
+            # Auto-load Stock Code from Stock Analysis page into the New Note
+            # title field whenever the analysed symbol changes.
+            if not edit_id and symbol:
+                if st.session_state.get("_gn_last_seen_symbol") != symbol:
+                    st.session_state[sym_widget_key] = symbol
+                    st.session_state["_gn_last_seen_symbol"] = symbol
+
             # Save/Clear buttons at top
             btn_col1, btn_col2, btn_col3 = st.columns(3)
             save_clicked = False
+
+            def _clear_inputs():
+                for k in (
+                    sym_widget_key,
+                    note_widget_key,
+                    "gn_edit_txt",
+                    "gn_edit_sym",
+                    "_gn_last_seen_symbol",
+                ):
+                    st.session_state.pop(k, None)
+
             if not edit_id:
                 if btn_col1.button("💾 Save", key="gn_save", use_container_width=True):
                     save_clicked = True
                 if btn_col2.button("🧹 Clear", key="gn_clr", use_container_width=True):
-                    st.session_state.gn_edit_txt = ""
-                    st.session_state.gn_sym_input = ""
-                    st.session_state.gn_note_input = ""
+                    _clear_inputs()
                     st.rerun()
             else:
                 if btn_col1.button("✅ Update", key="gn_upd", use_container_width=True):
                     save_clicked = True
                 if btn_col2.button("🧹 Clear", key="gn_clr2", use_container_width=True):
-                    st.session_state.gn_edit_txt = ""
-                    st.session_state.gn_edit_sym = ""
-                    st.session_state.gn_sym_input = ""
-                    st.session_state.gn_note_input = ""
+                    _clear_inputs()
                     st.rerun()
                 if btn_col3.button("✖ Cancel", key="gn_can", use_container_width=True):
                     st.session_state.gn_edit_id = None
@@ -561,7 +593,7 @@ html,body,[class*="css"]{font-family:'Mulish',sans-serif!important}
                 st.text_input(
                     "Stock Symbol",
                     value=sym_val,
-                    key=f"gn_sym_input_{edit_id or 'new'}",
+                    key=sym_widget_key,
                     placeholder="e.g. STOCK CODE",
                 )
                 .upper()
@@ -572,72 +604,24 @@ html,body,[class*="css"]{font-family:'Mulish',sans-serif!important}
                 "Analysis Note",
                 value=txt_val,
                 height=420,
-                key=f"gn_note_input_{edit_id or 'new'}",
+                key=note_widget_key,
                 placeholder="Paste GPT analysis here…\nTip: Include 'Overall: X/10' to auto-score.",
             )
-
-            # ── Normalize toggle ───────────────────────────────────
-            if "gn_normalize" not in st.session_state:
-                st.session_state["gn_normalize"] = False
-            normalize = st.toggle(
-                "✂️ Normalize whitespace on Save",
-                key="gn_normalize",
-                help="When ON: removes extra spaces & collapses excessive blank lines while keeping meaningful structure. When OFF: saves text exactly as typed.",
-            )
-
-            wc = len(note_text.split()) if note_text.strip() else 0
-            st.caption(f"📝 {wc} words · {len(note_text)} characters")
 
             # Handle save action
             if save_clicked:
                 if note_text.strip() and target:
-                    final_text = self._normalize_whitespace(note_text) if normalize else note_text
                     if edit_id:
-                        self.db.update_note(edit_id, final_text, target)
+                        self.db.update_note(edit_id, note_text, target)
                         self._clear_edit()
                     else:
-                        self.db.add_note(target, final_text)
+                        self.db.add_note(target, note_text)
                         st.session_state.pop(_PRICE_KEY, None)
                         st.session_state.gn_edit_txt = ""
                     st.success("Saved!")
                     st.rerun()
                 else:
                     st.warning("Enter a symbol and note.")
-
-    @staticmethod
-    def _normalize_whitespace(text: str) -> str:
-        """
-        Normalize whitespace in note text:
-        - Strip trailing spaces from each line
-        - Collapse runs of 3+ blank lines down to 2 blank lines
-        - Collapse multiple spaces within a line to a single space
-          (but preserve leading indentation structure)
-        - Strip overall leading/trailing blank lines
-        """
-        lines = text.splitlines()
-        cleaned = []
-        blank_run = 0
-        for line in lines:
-            stripped = line.rstrip()
-            leading = len(stripped) - len(stripped.lstrip())
-            indent = stripped[:leading]
-            body = re.sub(r" {2,}", " ", stripped[leading:])
-            stripped = indent + body
-
-            if stripped == "":
-                blank_run += 1
-                if blank_run <= 1:
-                    cleaned.append("")
-            else:
-                blank_run = 0
-                cleaned.append(stripped)
-
-        while cleaned and cleaned[0] == "":
-            cleaned.pop(0)
-        while cleaned and cleaned[-1] == "":
-            cleaned.pop()
-
-        return "\n".join(cleaned)
 
     def _set_edit(self, n):
         st.session_state.gn_edit_id = n["id"]

@@ -607,61 +607,177 @@ def get_company_info(symbol):
 
 
 def create_mplfinance_chart(data, symbol, key_value, atr_period):
+    """
+    Cleaner UT-Bot candlestick chart:
+      - Full-width candles (no future-date padding)
+      - Right-side price annotation (no axis distortion)
+      - Faded SuperTrend line + grouped trend background bands
+      - Volume with spike highlighting + 20-bar MA
+      - Only the last 5 Buy/Sell signals shown
+      - Dashed last-price line, light grid, clean spines
+      - Compact informative header
+    """
     chart_data = data.copy()
-    chart_data["Date"] = pd.to_datetime(chart_data["Date"])
-    chart_data.set_index("Date", inplace=True)
-    ap0 = [mpf.make_addplot(chart_data["xATRTrailingStop"], color="black", width=0.65)]
-    ap0.append(
+    chart_data.index = pd.to_datetime(chart_data["Date"])
+    chart_data = chart_data.drop(columns=["Date"])
+    n = len(chart_data)
+
+    # ── Volume: base / spikes / moving average ─────────────────
+    volume = chart_data["Volume"]
+    vol_ma = volume.rolling(20, min_periods=1).mean()
+    spike_mask = volume > volume.mean() * 2
+    base_vol = volume.where(~spike_mask)
+    spike_vol = volume.where(spike_mask)
+
+    # ── Limit signal markers to last 5 of each kind ────────────
+    buy_recent = chart_data["Buy_Signal"].dropna().tail(5)
+    sell_recent = chart_data["Sell_Signal"].dropna().tail(5)
+    buy_plot = pd.Series(np.nan, index=chart_data.index)
+    sell_plot = pd.Series(np.nan, index=chart_data.index)
+    buy_plot.loc[buy_recent.index] = buy_recent
+    sell_plot.loc[sell_recent.index] = sell_recent
+
+    # ── Build addplots ─────────────────────────────────────────
+    aps = [
         mpf.make_addplot(
-            chart_data["Buy_Signal"],
-            type="scatter",
-            markersize=90,
-            marker="^",
-            color="green",
-        )
-    )
-    ap0.append(
+            chart_data["xATRTrailingStop"],
+            color="black",
+            width=0.8,
+            alpha=0.5,
+        ),
         mpf.make_addplot(
-            chart_data["Sell_Signal"],
-            type="scatter",
-            markersize=90,
-            marker="v",
-            color="red",
+            base_vol, type="bar", panel=1, color="steelblue",
+            alpha=0.3, ylabel="Volume", width=0.8,
+        ),
+        mpf.make_addplot(
+            spike_vol, type="bar", panel=1, color="orange",
+            alpha=0.8, width=0.8,
+        ),
+        mpf.make_addplot(
+            vol_ma, type="line", panel=1, color="gray", width=1.0, alpha=0.7,
+        ),
+    ]
+    if buy_plot.notna().any():
+        aps.append(
+            mpf.make_addplot(
+                buy_plot, type="scatter", markersize=55, marker="^", color="green",
+            )
         )
+    if sell_plot.notna().any():
+        aps.append(
+            mpf.make_addplot(
+                sell_plot, type="scatter", markersize=55, marker="v", color="red",
+            )
+        )
+
+    # ── Style: strong up/down candle colours ──────────────────
+    mc = mpf.make_marketcolors(
+        up="green", down="red",
+        edge={"up": "green", "down": "red"},
+        wick={"up": "green", "down": "red"},
+        volume="in",
     )
-    current_price = round(chart_data["Close"].iloc[-1], 2)
-    PE = get_company_info(symbol)
     my_style = mpf.make_mpf_style(
-        base_mpf_style="charles", rc={"font.size": 10, "axes.titlesize": 12}
+        base_mpf_style="charles",
+        marketcolors=mc,
+        rc={"font.size": 10, "axes.titlesize": 12},
+        gridstyle=":",
+        gridcolor="lightgray",
     )
+
     fig, axes = mpf.plot(
         chart_data,
         type="candle",
         style=my_style,
-        addplot=ap0,
+        addplot=aps,
         ylabel="Price",
-        figsize=(12, 7),
-        volume=True,
+        figsize=(13, 7),
+        volume=False,
+        panel_ratios=(3, 1),
         returnfig=True,
         warn_too_much_data=10000,
+        update_width_config=dict(candle_width=0.8),
+        tight_layout=True,
     )
 
+    ax_price = axes[0]
+    ax_vol = axes[2] if len(axes) > 2 else axes[1]
+
+    # ── Trend background bands (grouped, no per-candle stripes)
+    trend = (chart_data["Close"] > chart_data["xATRTrailingStop"]).astype(int)
+    seg_id = (trend != trend.shift()).cumsum()
+    for _, seg in chart_data.groupby(seg_id):
+        is_up = trend.loc[seg.index].iloc[0] == 1
+        color = "green" if is_up else "red"
+        start = chart_data.index.get_loc(seg.index[0])
+        end = chart_data.index.get_loc(seg.index[-1])
+        ax_price.axvspan(start - 0.5, end + 0.5, color=color, alpha=0.03, zorder=0)
+
+    # ── Tight x-axis (no future padding) ──────────────────────
+    ax_price.set_xlim(-0.5, n - 0.5)
+    ax_vol.set_xlim(-0.5, n - 0.5)
+    ax_price.autoscale(enable=True, axis="y", tight=False)
+
+    # ── Last price line + right-side annotation ───────────────
+    last_price = float(chart_data["Close"].iloc[-1])
+    ax_price.axhline(last_price, linestyle="--", alpha=0.3, color="dimgray", linewidth=1)
+    ax_price.annotate(
+        f"₹{last_price:,.2f}",
+        xy=(n - 1, last_price),
+        xytext=(8, 0),
+        textcoords="offset points",
+        va="center",
+        fontsize=9,
+        color="dimgray",
+        bbox=dict(boxstyle="round,pad=0.2", fc="white", ec="dimgray", lw=0.5, alpha=0.8),
+    )
+
+    # ── Cleaner spines, grid, ticks ───────────────────────────
+    for ax in (ax_price, ax_vol):
+        ax.grid(True, alpha=0.2)
+        ax.spines["top"].set_visible(False)
+        ax.spines["right"].set_visible(False)
+        ax.tick_params(labelsize=10)
+
+    # ── Header: SYMBOL — ₹PRICE  |  Trend / Volatility / Last Signal
+    trend_label = "Bullish" if trend.iloc[-1] == 1 else "Bearish"
+    returns = chart_data["Close"].pct_change().dropna()
+    if len(returns) >= 20:
+        ratio = returns.tail(20).std() / (returns.std() or 1e-9)
+        vol_label = "High" if ratio > 1.3 else ("Low" if ratio < 0.7 else "Normal")
+    else:
+        vol_label = "Normal"
+
+    last_buy = chart_data["Buy_Signal"].dropna()
+    last_sell = chart_data["Sell_Signal"].dropna()
+    last_buy_idx = last_buy.index[-1] if len(last_buy) else None
+    last_sell_idx = last_sell.index[-1] if len(last_sell) else None
+    if last_buy_idx is not None and (last_sell_idx is None or last_buy_idx > last_sell_idx):
+        last_sig = f"Buy @ ₹{last_buy.iloc[-1]:,.2f}"
+    elif last_sell_idx is not None:
+        last_sig = f"Sell @ ₹{last_sell.iloc[-1]:,.2f}"
+    else:
+        last_sig = "—"
+
+    display_sym = symbol[:-3] if symbol.endswith((".NS", ".BO")) else symbol
+    PE = get_company_info(symbol)
+
     fig.text(
-        0.5,
-        0.96,
-        f"{symbol[:-3]} — ₹{current_price}",
-        ha="center",
-        fontsize=17,
-        fontweight="bold",
+        0.5, 0.965,
+        f"{display_sym} — ₹{last_price:,.2f}",
+        ha="center", fontsize=16, fontweight="bold",
     )
     fig.text(
-        0.5,
-        0.925,
-        f"PE {PE} | Key {key_value} | ATR {atr_period} ",
-        ha="center",
-        fontsize=12.5,
-        color="gray",
+        0.5, 0.935,
+        f"Trend: {trend_label}  |  Volatility: {vol_label}  |  Last Signal: {last_sig}",
+        ha="center", fontsize=11, color="gray",
     )
+    fig.text(
+        0.5, 0.910,
+        f"PE {PE}   ·   Key {key_value}   ·   ATR {atr_period}",
+        ha="center", fontsize=9.5, color="lightslategray",
+    )
+
     return fig
 
 

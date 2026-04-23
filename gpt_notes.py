@@ -89,26 +89,38 @@ class GPTNotesDB:
     def __init__(self):
         self._db_url = os.environ.get("DATABASE_URL")
         self._conn = None
-        self._connect()
+        self._connect_with_retry()
         self._migrate()
 
     def _connect(self):
-        self._conn = psycopg2.connect(self._db_url)
+        self._conn = psycopg2.connect(self._db_url, connect_timeout=10)
         self._conn.autocommit = False
 
+    def _connect_with_retry(self, retries: int = 5, delay: float = 2.0):
+        """Retry initial connect to ride out transient DNS/network blips."""
+        last_err = None
+        for attempt in range(retries):
+            try:
+                self._connect()
+                return
+            except Exception as e:
+                last_err = e
+                if attempt < retries - 1:
+                    time.sleep(delay)
+        raise RuntimeError(
+            f"Failed to connect to PostgreSQL after {retries} attempts: {last_err}"
+        )
+
     def _ensure(self):
-        """Return a live connection, reconnecting if necessary."""
+        """Return a live connection, reconnecting (with retry) if necessary."""
         try:
             if self._conn is None or self._conn.closed:
-                self._connect()
+                self._connect_with_retry()
             else:
                 with self._conn.cursor() as cur:
                     cur.execute("SELECT 1")
         except Exception:
-            try:
-                self._connect()
-            except Exception as e:
-                raise RuntimeError(f"Cannot connect to PostgreSQL: {e}")
+            self._connect_with_retry()
         return self._conn
 
     def _migrate(self):

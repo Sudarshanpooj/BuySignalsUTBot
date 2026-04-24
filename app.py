@@ -229,7 +229,7 @@ def save_stock_history(symbol, signal, conn=None):
                 WHERE symbol NOT IN (
                     SELECT symbol FROM StockHistory
                     ORDER BY date_checked DESC
-                    LIMIT 300
+                    LIMIT 400
                 );
             """)
 

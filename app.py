@@ -282,10 +282,10 @@ def get_matching_stocks():
             stock_symbol, signal, date_checked = row
             symbol = stock_symbol.split()[0]
             score = None
-            m = re.search(r'([\d.]+)/10', stock_symbol)
+            m = re.search(r"([\d.]+)/10", stock_symbol)
             if m:
                 score = float(m.group(1))
-            
+
             # Fetch PE and Market Cap from yfinance
             pe = ""
             market_cap = ""
@@ -296,27 +296,33 @@ def get_matching_stocks():
                     pe = f"{info['trailingPE']:.1f}"
                 if "marketCap" in info and info["marketCap"]:
                     # Convert to Crores ₹ (1 crore = 10 million = 1e7)
-                    crores = info['marketCap'] / 1e7
+                    crores = info["marketCap"] / 1e7
                     market_cap = f"₹{crores:,.0f} Cr"
             except:
                 pass
-            
-            result.append({
-                "Symbol": symbol,
-                "Score": score if score is not None else "",
-                "Signal": signal,
-                "PE": pe,
-                "Market Cap": market_cap,
-            })
-        
+
+            result.append(
+                {
+                    "Symbol": symbol,
+                    "Score": score if score is not None else "",
+                    "Signal": signal,
+                    "PE": pe,
+                    "Market Cap": market_cap,
+                }
+            )
+
         # Sort by Score highest to lowest
         result_df = pd.DataFrame(result)
         if "Score" in result_df.columns:
-            result_df["Score_numeric"] = pd.to_numeric(result_df["Score"], errors="coerce")
-            result_df = result_df.sort_values("Score_numeric", ascending=False, na_position="last")
+            result_df["Score_numeric"] = pd.to_numeric(
+                result_df["Score"], errors="coerce"
+            )
+            result_df = result_df.sort_values(
+                "Score_numeric", ascending=False, na_position="last"
+            )
             result_df = result_df.drop("Score_numeric", axis=1)
             result = result_df.to_dict("records")
-        
+
         return result
     except Exception as e:
         print(f"Get Matching Stocks Error: {e}")
@@ -642,19 +648,28 @@ def create_mplfinance_chart(data, symbol, key_value, atr_period):
     if buy_plot.notna().any():
         aps.append(
             mpf.make_addplot(
-                buy_plot, type="scatter", markersize=55, marker="^", color="green",
+                buy_plot,
+                type="scatter",
+                markersize=55,
+                marker="^",
+                color="green",
             )
         )
     if sell_plot.notna().any():
         aps.append(
             mpf.make_addplot(
-                sell_plot, type="scatter", markersize=55, marker="v", color="red",
+                sell_plot,
+                type="scatter",
+                markersize=55,
+                marker="v",
+                color="red",
             )
         )
 
     # ── Style: strong up/down candle colours ──────────────────
     mc = mpf.make_marketcolors(
-        up="green", down="red",
+        up="green",
+        down="red",
         edge={"up": "green", "down": "red"},
         wick={"up": "green", "down": "red"},
         volume="in",
@@ -701,7 +716,9 @@ def create_mplfinance_chart(data, symbol, key_value, atr_period):
 
     # ── Last price line + right-side annotation ───────────────
     last_price = float(chart_data["Close"].iloc[-1])
-    ax_price.axhline(last_price, linestyle="--", alpha=0.3, color="dimgray", linewidth=1)
+    ax_price.axhline(
+        last_price, linestyle="--", alpha=0.3, color="dimgray", linewidth=1
+    )
     ax_price.annotate(
         f"₹{last_price:,.2f}",
         xy=(n - 1, last_price),
@@ -710,7 +727,9 @@ def create_mplfinance_chart(data, symbol, key_value, atr_period):
         va="center",
         fontsize=9,
         color="dimgray",
-        bbox=dict(boxstyle="round,pad=0.2", fc="white", ec="dimgray", lw=0.5, alpha=0.8),
+        bbox=dict(
+            boxstyle="round,pad=0.2", fc="white", ec="dimgray", lw=0.5, alpha=0.8
+        ),
     )
 
     # ── Cleaner spines, grid, ticks ───────────────────────────
@@ -733,7 +752,9 @@ def create_mplfinance_chart(data, symbol, key_value, atr_period):
     last_sell = chart_data["Sell_Signal"].dropna()
     last_buy_idx = last_buy.index[-1] if len(last_buy) else None
     last_sell_idx = last_sell.index[-1] if len(last_sell) else None
-    if last_buy_idx is not None and (last_sell_idx is None or last_buy_idx > last_sell_idx):
+    if last_buy_idx is not None and (
+        last_sell_idx is None or last_buy_idx > last_sell_idx
+    ):
         last_sig = f"Buy @ ₹{last_buy.iloc[-1]:,.2f}"
     elif last_sell_idx is not None:
         last_sig = f"Sell @ ₹{last_sell.iloc[-1]:,.2f}"
@@ -744,19 +765,28 @@ def create_mplfinance_chart(data, symbol, key_value, atr_period):
     PE = get_company_info(symbol)
 
     fig.text(
-        0.5, 0.965,
+        0.5,
+        0.965,
         f"{display_sym} — ₹{last_price:,.2f}",
-        ha="center", fontsize=16, fontweight="bold",
+        ha="center",
+        fontsize=16,
+        fontweight="bold",
     )
     fig.text(
-        0.5, 0.935,
+        0.5,
+        0.935,
         f"Trend: {trend_label}  |  Volatility: {vol_label}  |  Last Signal: {last_sig}",
-        ha="center", fontsize=11, color="gray",
+        ha="center",
+        fontsize=11,
+        color="gray",
     )
     fig.text(
-        0.5, 0.910,
+        0.5,
+        0.910,
         f"PE {PE}   ·   Key {key_value}   ·   ATR {atr_period}",
-        ha="center", fontsize=9.5, color="lightslategray",
+        ha="center",
+        fontsize=9.5,
+        color="lightslategray",
     )
 
     return fig
@@ -1121,13 +1151,16 @@ def main():
             if matching_stocks:
                 match_df = pd.DataFrame(matching_stocks)
 
-                if 'Score' in match_df.columns:
-                    match_df['Score'] = match_df['Score'].apply(
-                        lambda x: f"{x:.1f}" if isinstance(x, (int, float)) else x)
+                if "Score" in match_df.columns:
+                    match_df["Score"] = match_df["Score"].apply(
+                        lambda x: f"{x:.1f}" if isinstance(x, (int, float)) else x
+                    )
 
-                st.dataframe(match_df.style.map(_color_match_signal, subset=["Signal"]),
-                             use_container_width=True,
-                             hide_index=True)
+                st.dataframe(
+                    match_df.style.map(_color_match_signal, subset=["Signal"]),
+                    use_container_width=True,
+                    hide_index=True,
+                )
             else:
                 st.info("No matching symbols with BUY signals in both Notes & History.")
         except Exception as e:

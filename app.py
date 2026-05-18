@@ -966,7 +966,7 @@ def main():
 
         with filter_col3:
             start_date = st.date_input(
-                "Start", value=datetime(2025, 2, 1), max_value=datetime.now()
+                "Start", value=datetime(2025, 10, 15), max_value=datetime.now()
             )
         with filter_col4:
             end_date = st.date_input(

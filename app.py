@@ -141,6 +141,8 @@ def _open_db_connection():
                         symbol TEXT PRIMARY KEY,
                         latest_signal TEXT,
                         price NUMERIC,
+                        pe NUMERIC,
+                        market_cap NUMERIC,
                         date_checked TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                     );
                 """)
@@ -150,7 +152,9 @@ def _open_db_connection():
                 """)
                 cur.execute("""
                     ALTER TABLE StockHistory
-                    ADD COLUMN IF NOT EXISTS price NUMERIC;
+                    ADD COLUMN IF NOT EXISTS price NUMERIC,
+                    ADD COLUMN IF NOT EXISTS pe NUMERIC,
+                    ADD COLUMN IF NOT EXISTS market_cap NUMERIC;
                 """)
             _DB_CONN.commit()
             return _DB_CONN
@@ -183,11 +187,11 @@ def get_db_connection():
         return _open_db_connection()
 
 
-def save_stock_history(symbol, signal, price=None, conn=None):
+def save_stock_history(symbol, signal, price=None, conn=None, pe=None, market_cap=None):
     """
     Insert or update stock history record. Reconnects automatically if the
-    cached connection is closed. Stores the latest closing price so the
-    history table can show it without re-fetching market data.
+    cached connection is closed. Stores the latest closing price, PE and
+    market cap so the Position Matches table can show them without re-fetching.
     """
 
     # Normalize symbol by removing common suffixes
@@ -217,27 +221,33 @@ def save_stock_history(symbol, signal, price=None, conn=None):
                 ON StockHistory(date_checked DESC);
             """)
 
-            # 3️⃣ Ensure price column exists for older tables
+            # 3️⃣ Ensure columns exist for older tables
             cur.execute("""
                 ALTER TABLE StockHistory
-                ADD COLUMN IF NOT EXISTS price NUMERIC;
+                ADD COLUMN IF NOT EXISTS price NUMERIC,
+                ADD COLUMN IF NOT EXISTS pe NUMERIC,
+                ADD COLUMN IF NOT EXISTS market_cap NUMERIC;
             """)
 
             # 4️⃣ Insert or Update (UPSERT)
             cur.execute(
                 """
-                INSERT INTO StockHistory (symbol, latest_signal, price, date_checked)
-                VALUES (%s, %s, %s, NOW())
+                INSERT INTO StockHistory (symbol, latest_signal, price, pe, market_cap, date_checked)
+                VALUES (%s, %s, %s, %s, %s, NOW())
                 ON CONFLICT (symbol)
                 DO UPDATE SET
                     latest_signal = EXCLUDED.latest_signal,
                     price = EXCLUDED.price,
+                    pe = EXCLUDED.pe,
+                    market_cap = EXCLUDED.market_cap,
                     date_checked = EXCLUDED.date_checked;
             """,
                 (
                     clean_symbol,
                     signal.upper(),
                     float(price) if price is not None else None,
+                    float(pe) if pe is not None else None,
+                    float(market_cap) if market_cap is not None else None,
                 ),
             )
 
@@ -276,7 +286,8 @@ def get_stock_history():
 def get_matching_stocks():
     """
     Returns stocks that appear in both Notes and Search History with BUY/LONG
-    signals. Pure DB query — no yfinance calls so it stays fast.
+    signals. PE and Market Cap are read from the DB (written during Analyze),
+    so no yfinance calls are made here.
     """
     try:
         conn = get_db_connection()
@@ -286,6 +297,8 @@ def get_matching_stocks():
                     n.stock_symbol,
                     h.latest_signal,
                     h.price,
+                    h.pe,
+                    h.market_cap,
                     h.date_checked
                 FROM gpt_notes n
                 JOIN StockHistory h
@@ -299,7 +312,7 @@ def get_matching_stocks():
 
         result = []
         for row in rows:
-            stock_symbol, signal, price, date_checked = row
+            stock_symbol, signal, price, pe, market_cap, date_checked = row
             symbol = stock_symbol.split()[0].upper()
 
             # Skip entries that don't look like real stock tickers
@@ -312,6 +325,8 @@ def get_matching_stocks():
                 score = float(m.group(1))
 
             price_str = f"₹{float(price):,.0f}" if price is not None else ""
+            pe_str = f"{float(pe):.1f}" if pe is not None else ""
+            market_cap_str = f"₹{float(market_cap):,.0f} Cr" if market_cap is not None else ""
 
             result.append(
                 {
@@ -319,6 +334,8 @@ def get_matching_stocks():
                     "Score": score if score is not None else "",
                     "Signal": signal,
                     "Price": price_str,
+                    "PE": pe_str,
+                    "Market Cap": market_cap_str,
                 }
             )
 
@@ -1109,16 +1126,27 @@ def main():
                         price_change = 0.0
                         price_change_pct = 0.0
 
-                    # Fetch company info for name
+                    # Fetch company info once per Analyze click
                     try:
                         stock_info_obj = yf.Ticker(full_symbol)
-                        company_name = stock_info_obj.info.get("longName", "N/A")
+                        info = stock_info_obj.info
+                        company_name = info.get("longName", "N/A")
+                        pe_val = info.get("trailingPE")
+                        market_cap_val = info.get("marketCap")
+                        PE = (
+                            round(pe_val, 1)
+                            if pe_val is not None and isinstance(pe_val, (int, float)) and pe_val > 0
+                            else "N/A"
+                        )
+                        market_cap_crores = market_cap_val / 1e7 if market_cap_val else None
                     except Exception:
                         company_name = "N/A"
+                        PE = "N/A"
+                        pe_val = None
+                        market_cap_crores = None
 
                     st.markdown(f"### {company_name}")
 
-                    PE = get_company_info(full_symbol)
                     latest_position = analyzed_data["Position"].iloc[-1]
                     position_text = (
                         "Long"
@@ -1182,11 +1210,19 @@ def main():
                             # Determine what to save
                             if latest_signal in ["BUY", "SELL"]:
                                 save_stock_history(
-                                    full_symbol, latest_signal, current_price, conn
+                                    symbol=full_symbol,
+                                    signal=latest_signal,
+                                    price=current_price,
+                                    pe=pe_val,
+                                    market_cap=market_cap_crores,
                                 )
                             elif position_text in ["Long", "Short"]:
                                 save_stock_history(
-                                    full_symbol, position_text, current_price, conn
+                                    symbol=full_symbol,
+                                    signal=position_text,
+                                    price=current_price,
+                                    pe=pe_val,
+                                    market_cap=market_cap_crores,
                                 )
                         except Exception as db_err:
                             st.sidebar.error(f"History log failed: {db_err}")

@@ -1,4 +1,3 @@
-import os
 import re
 import threading
 from datetime import datetime
@@ -9,7 +8,6 @@ import yfinance as yf
 from supabase_db import (
     execute_query,
     add_gpt_note,
-    update_gpt_note,
     delete_gpt_note,
     toggle_gpt_note_watchlist,
 )
@@ -256,28 +254,6 @@ html,body,[class*="css"]{font-family:'Mulish',sans-serif!important}
             unsafe_allow_html=True,
         )
 
-    @staticmethod
-    def _price_html(price, chg):
-        if price is None:
-            return "<span class='price-pending'>loading</span>"
-        cls = "price-up" if chg >= 0 else "price-down"
-        sign = "+" if chg >= 0 else ""
-        return f"<span class='{cls}'>₹{price:,.0f} ({sign}{chg:.1f}%)</span>"
-
-    def _card_html(self, n, m, price, chg):
-        sym = n["stock_symbol"].split()[0]
-        score = n.get("score")
-        wl = "⭐" if n.get("watchlist") else "☆"
-        note_text = n["note"].replace("<", "&lt;").replace(">", "&gt;")
-        ts = (
-            n["updated_at"].strftime("%d %b")
-            if hasattr(n["updated_at"], "strftime")
-            else str(n["updated_at"])
-        )
-        score_html = (
-            f"<div style='font-weight:600;color:{m['color']};margin-top:4px;'>{m['icon']} {score:.1f}/10</div>"
-            if score is not None else ""
-        )
         bar_width = int(score * 10) if score is not None else 0
         return (
             f"<div class='gn-card'>"
@@ -525,11 +501,6 @@ html,body,[class*="css"]{font-family:'Mulish',sans-serif!important}
                     st.rerun()
                 else:
                     st.warning("Enter a symbol and note.")
-
-    def _set_edit(self, n):
-        st.session_state.gn_edit_id = n["id"]
-        st.session_state.gn_edit_txt = n["note"]
-        st.session_state.gn_edit_sym = n["stock_symbol"].split()[0]
 
     def _clear_edit(self):
         st.session_state.gn_edit_id = None

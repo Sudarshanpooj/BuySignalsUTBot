@@ -1,7 +1,6 @@
 import streamlit as st
 import pandas as pd
 import yfinance as yf
-import matplotlib.pyplot as plt
 import numpy as np
 
 if not hasattr(np, "NaN"):
@@ -11,27 +10,16 @@ from bs4 import BeautifulSoup as bs
 from datetime import date, datetime, timedelta
 import time
 import requests
-import io
-
-# import base64
-# import streamlit.components.v1 as components
 import re
-import os
 from gpt_notes import GPTNotesDB, GPTNotesUI
 from supabase_db import (
     SUPABASE_DSN,
     init_tables,
     save_stock_history,
     get_stock_history,
-    save_watchlist,
-    get_watchlist,
-    delete_watchlist,
     execute_query,
 )
 
-# ... (rest of imports)
-
-# Set page configuration
 st.set_page_config(
     page_title="Stock Analysis",
     page_icon="💹",
@@ -39,10 +27,8 @@ st.set_page_config(
     initial_sidebar_state="collapsed",
 )
 
-# Ensure Supabase tables exist
 init_tables()
 
-# Custom CSS for compact UI and alignment
 st.markdown(
     """
     <style>

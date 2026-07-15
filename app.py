@@ -186,7 +186,7 @@ def get_stock_history():
         conn = get_db_connection()
         with conn.cursor() as cur:
             cur.execute(
-                "SELECT symbol, latest_signal, price, date_checked FROM stockhistory ORDER BY date_checked DESC;"
+                "SELECT symbol, latest_signal, date_checked FROM stockhistory ORDER BY date_checked DESC;"
             )
             return cur.fetchall()
     except Exception as e:
@@ -997,7 +997,7 @@ def main():
         with filter_col5:
             st.write("")
             st.write("")
-            run_btn = st.button(" Analyze ", type="primary")
+            run_btn = st.button(" Run ", type="primary")
 
         # Update session state from widgets
         with st.expander("Advanced Settings"):
@@ -1148,11 +1148,12 @@ def main():
 
     with main_tab3:
         try:
-            notes_ui = _get_notes_ui()
+            from supabase_db import SUPABASE_DSN
+            notes_db = GPTNotesDB({"dsn": SUPABASE_DSN})
+            notes_ui = GPTNotesUI(notes_db)
         except Exception as e:
             st.error(f"Failed to initialize GPT Notes: {e}")
             notes_ui = None
-
         if notes_ui:
             notes_ui.page(st.session_state.get("symbol_to_analyze", ""))
 
@@ -1162,32 +1163,24 @@ def main():
             history = get_stock_history()
             if history:
                 h_df = pd.DataFrame(
-                    history, columns=["Symbol", "Signal", "Price", "Date Checked"]
+                    history, columns=["Symbol", "Signal", "Date Checked"]
                 )
 
-                # Ensure we have data
-                if not h_df.empty:
-                    # Filter out NEUTRAL if it exists
-                    # h_df = h_df[h_df["Signal"] != "NEUTRAL"]
+                h_df["Date Checked"] = pd.to_datetime(
+                    h_df["Date Checked"]
+                ).dt.strftime("%d %b %I:%M %p")
 
-                    # Format price and timestamp
-                    h_df["Price"] = h_df["Price"].apply(
-                        lambda x: f"₹{float(x):,.2f}" if pd.notna(x) and x != "" else "—"
-                    )
+                def color_signal(val):
+                    color = "green" if val == "BUY" else "red" if val == "SELL" else "gray"
+                    return f"color: {color}; font-weight: bold"
 
-                    h_df["Date Checked"] = pd.to_datetime(
-                        h_df["Date Checked"]
-                    ).dt.strftime("%d %b %I:%M %p")
-
-                    st.dataframe(
-                        h_df.style.map(_color_signal, subset=["Signal"]),
-                        use_container_width=True,
-                        hide_index=True,
-                    )
-                else:
-                    st.info("No history records found.")
+                st.dataframe(
+                    h_df.style.map(color_signal, subset=["Signal"]),
+                    use_container_width=True,
+                    hide_index=True,
+                )
             else:
-                st.info("No history yet. Analyze some stocks to see them here!")
+                st.info("No history records found.")
         except Exception as e:
             st.error(f"Could not load history: {e}")
 

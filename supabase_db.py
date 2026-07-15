@@ -20,7 +20,7 @@ import streamlit as st
 # ---------------------------------------------------------------------------
 # Read from the Replit secret / environment variable if available; otherwise
 # fall back to the hardcoded DSN. In production the secret is preferred.
-_SUPABASE_DSN = (
+SUPABASE_DSN = (
     os.environ.get("SUPABASE_DATABASE_URL")
     or os.environ.get("DATABASE_URL")
     or (
@@ -28,6 +28,7 @@ _SUPABASE_DSN = (
         "@aws-1-ap-northeast-1.pooler.supabase.com:6543/postgres"
     )
 )
+_SUPABASE_DSN = SUPABASE_DSN  # backward-compat alias
 
 # ---------------------------------------------------------------------------
 # CONNECTION

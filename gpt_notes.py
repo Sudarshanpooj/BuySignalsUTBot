@@ -88,10 +88,20 @@ def _ensure_prices_loading(syms: tuple):
 
 
 class GPTNotesDB:
-    def __init__(self):
+    def __init__(self, config: dict | None = None):
+        """
+        config — optional dict with a 'dsn' key pointing to the Supabase DSN.
+        If omitted, falls back to the shared supabase_db connection.
+        """
+        self._dsn = (config or {}).get("dsn")
         self._migrate()
 
     def _ensure(self):
+        if self._dsn:
+            import psycopg2 as _pg
+            conn = _pg.connect(self._dsn, connect_timeout=10)
+            conn.autocommit = False
+            return conn
         return get_db_connection()
 
     def _migrate(self):

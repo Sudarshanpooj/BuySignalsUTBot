@@ -272,12 +272,11 @@ def get_stock_history():
         return []
 
 
-@st.cache_data(ttl=3600, show_spinner=False)
+@st.cache_data(ttl=300, show_spinner=False)
 def get_matching_stocks():
     """
-    Returns stocks that appear in both Notes and Search History
-    with BUY or LONG signals, including PE and Market Capital.
-    Cached for one hour because fetching info for every match is slow.
+    Returns stocks that appear in both Notes and Search History with BUY/LONG
+    signals. Pure DB query — no yfinance calls so it stays fast.
     """
     try:
         conn = get_db_connection()
@@ -286,6 +285,7 @@ def get_matching_stocks():
                 SELECT
                     n.stock_symbol,
                     h.latest_signal,
+                    h.price,
                     h.date_checked
                 FROM gpt_notes n
                 JOIN StockHistory h
@@ -299,7 +299,7 @@ def get_matching_stocks():
 
         result = []
         for row in rows:
-            stock_symbol, signal, date_checked = row
+            stock_symbol, signal, price, date_checked = row
             symbol = stock_symbol.split()[0].upper()
 
             # Skip entries that don't look like real stock tickers
@@ -311,34 +311,20 @@ def get_matching_stocks():
             if m:
                 score = float(m.group(1))
 
-            # Fetch PE and Market Cap from yfinance
-            pe = ""
-            market_cap = ""
-            try:
-                ticker = yf.Ticker(f"{symbol}.NS")
-                info = ticker.info
-                if "trailingPE" in info and info["trailingPE"]:
-                    pe = f"{info['trailingPE']:.1f}"
-                if "marketCap" in info and info["marketCap"]:
-                    # Convert to Crores ₹ (1 crore = 10 million = 1e7)
-                    crores = info["marketCap"] / 1e7
-                    market_cap = f"₹{crores:,.0f} Cr"
-            except:
-                pass
+            price_str = f"₹{float(price):,.0f}" if price is not None else ""
 
             result.append(
                 {
                     "Symbol": symbol,
                     "Score": score if score is not None else "",
                     "Signal": signal,
-                    "PE": pe,
-                    "Market Cap": market_cap,
+                    "Price": price_str,
                 }
             )
 
         # Sort by Score highest to lowest
-        result_df = pd.DataFrame(result)
-        if "Score" in result_df.columns:
+        if result:
+            result_df = pd.DataFrame(result)
             result_df["Score_numeric"] = pd.to_numeric(
                 result_df["Score"], errors="coerce"
             )
@@ -479,14 +465,6 @@ def render_screener_tab():
         " \n\n\n"
         " ~Sudarshan Poojary"
     )
-
-    refresh_col1, refresh_col2 = st.columns([1, 4])
-    with refresh_col1:
-        if st.button("🔄 Refresh", key="refresh_screener_tab", help="Refresh screener data"):
-            get_screener_data_cached(refresh=True)
-            st.rerun()
-    with refresh_col2:
-        st.caption("Data refreshes on demand or when you click Refresh.")
 
     with st.spinner("🔍 Scanning stocks..."):
         stock_data = get_screener_data_cached()
@@ -1015,10 +993,6 @@ def main():
                         ]
                 except Exception:
                     pass
-
-                if st.button("🔄 Refresh", key="refresh_screener_dropdown", help="Refresh screened stocks list"):
-                    get_screener_data_cached(refresh=True)
-                    st.rerun()
 
                 current_sym = st.session_state.get("symbol_to_analyze", "PRECWIRE")
 

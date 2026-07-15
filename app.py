@@ -272,7 +272,7 @@ def get_stock_history():
         return []
 
 
-@st.cache_data(ttl=60, show_spinner=False)
+@st.cache_data(ttl=600, show_spinner=False)
 def get_matching_stocks():
     """
     Returns stocks that appear in both Notes and Search History
@@ -291,14 +291,20 @@ def get_matching_stocks():
                     ON SPLIT_PART(UPPER(n.stock_symbol), ' ', 1) = UPPER(h.symbol)
                 WHERE h.latest_signal IN ('BUY', 'LONG')
                   AND (n.archived IS NULL OR n.archived = FALSE)
-                ORDER BY h.date_checked DESC;
+                ORDER BY h.date_checked DESC
+                LIMIT 50;
             """)
             rows = cur.fetchall()
 
         result = []
         for row in rows:
             stock_symbol, signal, date_checked = row
-            symbol = stock_symbol.split()[0]
+            symbol = stock_symbol.split()[0].upper()
+
+            # Skip entries that don't look like real stock tickers
+            if not re.match(r"^[A-Z][A-Z0-9.]*$", symbol) or len(symbol) > 20:
+                continue
+
             score = None
             m = re.search(r"([\d.]+)/10", stock_symbol)
             if m:
@@ -361,7 +367,7 @@ def fetch_screener_data():
         "or monthly macd line( 26,12,9 ) > 1 month ago max( 35 , monthly macd line( 26,12,9 ) ) ) ) ) )"
     }
 
-    max_retries = 5
+    max_retries = 3
     backoff = 2
 
     try:
@@ -566,7 +572,7 @@ def render_screener_tab():
 
 
 @st.cache_data(ttl=600)
-def fetch_stock_data(symbol, start_date, end_date, retries=5, delay=2):
+def fetch_stock_data(symbol, start_date, end_date, retries=3, delay=2):
     """Fetch Yahoo Finance data with exponential backoff and validation."""
     last_err = None
     for attempt in range(retries):

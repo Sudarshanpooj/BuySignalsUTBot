@@ -106,6 +106,18 @@ def init_tables():
         CREATE INDEX IF NOT EXISTS idx_gpt_symbol
             ON gpt_notes USING btree (upper(stock_symbol));
         """,
+        """
+        CREATE TABLE IF NOT EXISTS snapimages (
+            id SERIAL PRIMARY KEY,
+            symbol TEXT NOT NULL,
+            image_data BYTEA NOT NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        );
+        """,
+        """
+        CREATE INDEX IF NOT EXISTS idx_snap_created
+            ON snapimages(created_at DESC);
+        """,
     ]
     for sql in tables:
         execute_query(sql)
@@ -245,6 +257,36 @@ def toggle_gpt_note_watchlist(note_id, cur_val):
         "UPDATE gpt_notes SET watchlist=%s WHERE id=%s",
         (not cur_val, note_id),
     )
+
+
+# ---------------------------------------------------------------------------
+# SNAP IMAGES
+# ---------------------------------------------------------------------------
+def save_snap_image(symbol, img_bytes):
+    """Save a chart PNG to the snapimages table; keep only the latest 30."""
+    clean_symbol = symbol.upper().replace(".NS", "").replace(".BO", "").strip()
+    execute_query(
+        "INSERT INTO snapimages (symbol, image_data) VALUES (%s, %s);",
+        (clean_symbol, psycopg2.Binary(img_bytes)),
+    )
+    execute_query(
+        """
+        DELETE FROM snapimages
+        WHERE id NOT IN (
+            SELECT id FROM snapimages ORDER BY created_at DESC LIMIT 30
+        );
+        """
+    )
+
+
+def get_snap_images(limit=10):
+    """Return the latest *limit* (symbol, image_data) rows, newest first."""
+    rows = execute_query(
+        "SELECT symbol, image_data FROM snapimages ORDER BY created_at DESC LIMIT %s;",
+        (limit,),
+        fetch=True,
+    )
+    return rows or []
 
 
 # ---------------------------------------------------------------------------

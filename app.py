@@ -394,7 +394,7 @@ def fetch_stock_data(symbol, start_date, end_date, retries=3, delay=2):
                 end=end_date,
                 interval="1d",
                 auto_adjust=False,
-                threads=True,
+                threads=False,
                 progress=False,
             )
             if data is None:
@@ -407,6 +407,26 @@ def fetch_stock_data(symbol, start_date, end_date, retries=3, delay=2):
             data.reset_index(inplace=True)
             if isinstance(data.columns, pd.MultiIndex):
                 data.columns = data.columns.droplevel(1)
+
+            # yfinance sometimes returns the current (incomplete) day with NaN
+            # Close/Adj Close but valid Open/High/Low. Drop any row that is
+            # missing any OHLC value so the chart/analysis never sees mismatched
+            # missing data.
+            ohlc_cols = ["Open", "High", "Low", "Close"]
+            missing_ohlc = [c for c in ohlc_cols if c not in data.columns]
+            if missing_ohlc:
+                last_err = ValueError(f"Missing OHLC columns {missing_ohlc} for {symbol}")
+                continue
+
+            data = data.dropna(subset=ohlc_cols)
+
+            if data.empty:
+                last_err = ValueError(f"No valid OHLC rows for {symbol}")
+                continue
+            if len(data) < 2:
+                last_err = ValueError(f"Insufficient data for {symbol}: need at least 2 rows")
+                continue
+
             return data
         except requests.exceptions.RequestException as e:
             last_err = e

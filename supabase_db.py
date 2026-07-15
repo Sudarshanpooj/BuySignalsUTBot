@@ -20,9 +20,11 @@ import streamlit as st
 # ---------------------------------------------------------------------------
 # Read from the Replit secret / environment variable if available; otherwise
 # fall back to the hardcoded DSN. In production the secret is preferred.
+# Never fall back to DATABASE_URL — that points to the Replit internal DB.
+# Use the dedicated secret SUPABASE_DATABASE_URL if set, otherwise the
+# hardcoded Supabase connection string.
 SUPABASE_DSN = (
     os.environ.get("SUPABASE_DATABASE_URL")
-    or os.environ.get("DATABASE_URL")
     or (
         "postgresql://postgres.yvkjsrqiozoxfjjqkrsf:MarketTrace%401999"
         "@aws-1-ap-northeast-1.pooler.supabase.com:6543/postgres"

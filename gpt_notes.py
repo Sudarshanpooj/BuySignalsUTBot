@@ -254,18 +254,6 @@ html,body,[class*="css"]{font-family:'Mulish',sans-serif!important}
             unsafe_allow_html=True,
         )
 
-        bar_width = int(score * 10) if score is not None else 0
-        return (
-            f"<div class='gn-card'>"
-            f"<div style='display:flex;justify-content:space-between;'>"
-            f"<div><div class='gn-sym'>{sym} {wl}</div>"
-            f"{score_html}</div>"
-            f"</div>"
-            f"<div class='gn-bar-wrap'><div class='gn-bar' style='width:{bar_width}%;background:{m['bar']};'></div></div>"
-            f"<div class='gn-prev'>{note_text}</div>"
-            f"<div class='gn-ts'>{ts}</div></div>"
-        )
-
     # ── main ──────────────────────────────────────────────────────
     def page(self, symbol: str = ""):
         self._inject_styles()

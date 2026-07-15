@@ -272,11 +272,12 @@ def get_stock_history():
         return []
 
 
-@st.cache_data(ttl=600, show_spinner=False)
+@st.cache_data(ttl=3600, show_spinner=False)
 def get_matching_stocks():
     """
     Returns stocks that appear in both Notes and Search History
     with BUY or LONG signals, including PE and Market Capital.
+    Cached for one hour because fetching info for every match is slow.
     """
     try:
         conn = get_db_connection()
@@ -292,7 +293,7 @@ def get_matching_stocks():
                 WHERE h.latest_signal IN ('BUY', 'LONG')
                   AND (n.archived IS NULL OR n.archived = FALSE)
                 ORDER BY h.date_checked DESC
-                LIMIT 50;
+                LIMIT 20;
             """)
             rows = cur.fetchall()
 
@@ -435,6 +436,17 @@ def fetch_screener_data():
         return pd.DataFrame()
 
 
+def get_screener_data_cached(refresh=False):
+    """
+    Keep screener data in session state so it is fetched once per session.
+    This stops every tab rerun from hitting the network again.
+    Pass refresh=True to force a fresh fetch.
+    """
+    if refresh or "screener_data" not in st.session_state:
+        st.session_state.screener_data = fetch_screener_data()
+    return st.session_state.screener_data
+
+
 def render_screener_tab():
     st.sidebar.title("⚙️ Screener Filters")
     min_change = st.sidebar.slider(
@@ -468,8 +480,16 @@ def render_screener_tab():
         " ~Sudarshan Poojary"
     )
 
+    refresh_col1, refresh_col2 = st.columns([1, 4])
+    with refresh_col1:
+        if st.button("🔄 Refresh", key="refresh_screener_tab", help="Refresh screener data"):
+            get_screener_data_cached(refresh=True)
+            st.rerun()
+    with refresh_col2:
+        st.caption("Data refreshes on demand or when you click Refresh.")
+
     with st.spinner("🔍 Scanning stocks..."):
-        stock_data = fetch_screener_data()
+        stock_data = get_screener_data_cached()
 
     if not stock_data.empty:
         try:
@@ -974,7 +994,7 @@ def main():
                 # Fetch screened stocks for drop-down
                 screened_stocks_data = []
                 try:
-                    stock_data = fetch_screener_data()
+                    stock_data = get_screener_data_cached()
                     if (
                         not stock_data.empty
                         and "nsecode" in stock_data.columns
@@ -993,8 +1013,12 @@ def main():
                             )
                             for _, row in df_filtered.iterrows()
                         ]
-                except:
+                except Exception:
                     pass
+
+                if st.button("🔄 Refresh", key="refresh_screener_dropdown", help="Refresh screened stocks list"):
+                    get_screener_data_cached(refresh=True)
+                    st.rerun()
 
                 current_sym = st.session_state.get("symbol_to_analyze", "PRECWIRE")
 

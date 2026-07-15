@@ -468,11 +468,19 @@ html,body,[class*="css"]{font-family:'Mulish',sans-serif!important}
                 watchlist_only=(filt == "Watchlist ⭐"),
             )
 
+            # Kick off background price loading once for all symbols.
+            # This keeps the Notes page from blocking on yfinance calls.
+            if notes:
+                syms = tuple(n["stock_symbol"].split()[0] for n in notes)
+                price_store = _ensure_prices_loading(syms)
+            else:
+                price_store = {}
+
             # Re-sort by price change % if requested
             if "Price Chng" in sort_opt and notes:
                 for n in notes:
                     sym_for_price = n["stock_symbol"].split()[0]
-                    _, pct = _fetch_stock_price(sym_for_price)
+                    _, pct = price_store.get(sym_for_price, (None, None))
                     n["_pct"] = pct
                 notes.sort(
                     key=lambda x: (x.get("_pct") is not None, x.get("_pct") or 0),
@@ -495,8 +503,8 @@ html,body,[class*="css"]{font-family:'Mulish',sans-serif!important}
                         else str(n["updated_at"])
                     )
 
-                    # Fetch price
-                    price, pct = _fetch_stock_price(sym)
+                    # Use cached / background-fetched price
+                    price, pct = price_store.get(sym, (None, None))
                     price_str = ""
                     if price is not None:
                         pct_color = "🟢" if pct >= 0 else "🔴"

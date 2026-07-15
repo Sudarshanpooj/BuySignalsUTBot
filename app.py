@@ -18,7 +18,16 @@ import io
 import re
 import os
 from gpt_notes import GPTNotesDB, GPTNotesUI
-from supabase_db import get_db_connection, ensure_columns
+from supabase_db import (
+    SUPABASE_DSN,
+    init_tables,
+    save_stock_history,
+    get_stock_history,
+    save_watchlist,
+    get_watchlist,
+    delete_watchlist,
+    execute_query,
+)
 
 # ... (rest of imports)
 
@@ -30,8 +39,8 @@ st.set_page_config(
     initial_sidebar_state="collapsed",
 )
 
-# Ensure Supabase StockHistory has the columns this app needs
-ensure_columns()
+# Ensure Supabase tables exist
+init_tables()
 
 # Custom CSS for compact UI and alignment
 st.markdown(
@@ -87,113 +96,6 @@ st.markdown(
 )
 
 
-def save_watchlist(symbol, conn):
-    try:
-        with conn.cursor() as cur:
-            cur.execute("""
-                CREATE TABLE IF NOT EXISTS Watchlist (
-                    symbol TEXT PRIMARY KEY,
-                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-                );
-            """)
-            cur.execute(
-                "INSERT INTO Watchlist (symbol) VALUES (%s) ON CONFLICT (symbol) DO NOTHING",
-                (symbol.upper(),),
-            )
-            conn.commit()
-    except Exception as e:
-        conn.rollback()
-        print("Watchlist Error:", e)
-
-
-def get_watchlist(conn):
-    try:
-        with conn.cursor() as cur:
-            cur.execute("SELECT symbol FROM Watchlist ORDER BY symbol ASC")
-            return [row[0] for row in cur.fetchall()]
-    except Exception:
-        return []
-
-
-def delete_from_watchlist(symbol, conn):
-    try:
-        with conn.cursor() as cur:
-            cur.execute("DELETE FROM Watchlist WHERE symbol = %s", (symbol.upper(),))
-            conn.commit()
-    except Exception as e:
-        conn.rollback()
-        print("Delete Watchlist Error:", e)
-
-
-def save_stock_history(symbol, signal, price=None, conn=None, pe=None, market_cap=None):
-    """
-    Upsert stock history into the Supabase stockhistory table.
-    Stores the latest closing price, PE and market cap so the Position Matches
-    table can show them without re-fetching.
-    """
-
-    # Normalize symbol by removing common suffixes
-    clean_symbol = symbol.upper()
-    for suffix in [".NS", ".BO"]:
-        if clean_symbol.endswith(suffix):
-            clean_symbol = clean_symbol[: -len(suffix)]
-
-    conn = get_db_connection()
-
-    try:
-        with conn.cursor() as cur:
-            cur.execute(
-                """
-                INSERT INTO stockhistory (symbol, latest_signal, price, pe, market_cap, date_checked)
-                VALUES (%s, %s, %s, %s, %s, CURRENT_TIMESTAMP)
-                ON CONFLICT (symbol)
-                DO UPDATE SET
-                    latest_signal = EXCLUDED.latest_signal,
-                    price = EXCLUDED.price,
-                    pe = EXCLUDED.pe,
-                    market_cap = EXCLUDED.market_cap,
-                    date_checked = EXCLUDED.date_checked;
-            """,
-                (
-                    clean_symbol,
-                    signal.upper(),
-                    float(price) if price is not None else None,
-                    float(pe) if pe is not None else None,
-                    float(market_cap) if market_cap is not None else None,
-                ),
-            )
-
-            # Keep only latest 400 records
-            cur.execute("""
-                DELETE FROM stockhistory
-                WHERE symbol NOT IN (
-                    SELECT symbol FROM stockhistory
-                    ORDER BY date_checked DESC
-                    LIMIT 400
-                );
-            """)
-
-        conn.commit()
-
-    except Exception as e:
-        conn.rollback()
-        print("Database Error:", e)
-
-
-@st.cache_data(ttl=60, show_spinner=False)
-def get_stock_history():
-    try:
-        conn = get_db_connection()
-        with conn.cursor() as cur:
-            cur.execute(
-                "SELECT symbol, latest_signal, price, date_checked FROM stockhistory ORDER BY date_checked DESC;"
-            )
-            return cur.fetchall()
-    except Exception as e:
-        print(f"Fetch History Error: {e}")
-        return []
-
-
 @st.cache_data(ttl=300, show_spinner=False)
 def get_matching_stocks():
     """
@@ -202,23 +104,23 @@ def get_matching_stocks():
     Analyze), so no yfinance calls are made here.
     """
     try:
-        conn = get_db_connection()
-        with conn.cursor() as cur:
-            cur.execute("""
-                SELECT
-                    n.stock_symbol,
-                    h.latest_signal,
-                    h.pe,
-                    h.market_cap,
-                    h.date_checked
-                FROM gpt_notes n
-                JOIN stockhistory h
-                    ON UPPER(SPLIT_PART(n.stock_symbol, ' ', 1)) = UPPER(h.symbol)
-                WHERE h.latest_signal IN ('BUY', 'LONG')
-                ORDER BY h.date_checked DESC
-                LIMIT 20;
-            """)
-            rows = cur.fetchall()
+        rows = execute_query(
+            """
+            SELECT
+                n.stock_symbol,
+                h.latest_signal,
+                h.pe,
+                h.market_cap,
+                h.date_checked
+            FROM gpt_notes n
+            JOIN stockhistory h
+                ON UPPER(SPLIT_PART(n.stock_symbol, ' ', 1)) = UPPER(h.symbol)
+            WHERE h.latest_signal IN ('BUY', 'LONG')
+            ORDER BY h.date_checked DESC
+            LIMIT 20;
+            """,
+            fetch=True,
+        )
 
         result = []
         for row in rows:
@@ -839,13 +741,6 @@ def create_ema_chart(data, symbol):
     return fig
 
 
-@st.cache_resource
-def _get_notes_ui():
-    """Cached once per session — avoids reconnecting and re-migrating on every render."""
-    db = GPTNotesDB()
-    return GPTNotesUI(db)
-
-
 def _color_signal(val):
     if val == "BUY":
         return "color: green; font-weight: bold"
@@ -1110,7 +1005,6 @@ def main():
 
                         # Save to history
                         try:
-                            conn = get_db_connection()
                             # Logic: If it's a new Buy/Sell signal, save that.
                             # If it's just a continuing position (Long/Short), save the Position.
                             # "Neutral" is avoided as requested.
@@ -1148,7 +1042,6 @@ def main():
 
     with main_tab3:
         try:
-            from supabase_db import SUPABASE_DSN
             notes_db = GPTNotesDB({"dsn": SUPABASE_DSN})
             notes_ui = GPTNotesUI(notes_db)
         except Exception as e:

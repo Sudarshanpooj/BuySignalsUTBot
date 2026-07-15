@@ -1,15 +1,18 @@
 import os
 import re
 import threading
-import time
 from datetime import datetime
 
-import psycopg2
-import psycopg2.extras
 import streamlit as st
 import yfinance as yf
 
-from supabase_db import get_db_connection
+from supabase_db import (
+    execute_query,
+    add_gpt_note,
+    update_gpt_note,
+    delete_gpt_note,
+    toggle_gpt_note_watchlist,
+)
 
 # ══════════════════════════════════════════════════════════════════
 #  PRICE CACHE  —  lives in st.session_state, filled by a background
@@ -88,48 +91,12 @@ def _ensure_prices_loading(syms: tuple):
 
 
 class GPTNotesDB:
+    """Thin wrapper around the shared supabase_db helper functions."""
+
     def __init__(self, config: dict | None = None):
-        """
-        config — optional dict with a 'dsn' key pointing to the Supabase DSN.
-        If omitted, falls back to the shared supabase_db connection.
-        """
-        self._dsn = (config or {}).get("dsn")
-        self._migrate()
-
-    def _ensure(self):
-        if self._dsn:
-            import psycopg2 as _pg
-            conn = _pg.connect(self._dsn, connect_timeout=10)
-            conn.autocommit = False
-            return conn
-        return get_db_connection()
-
-    def _migrate(self):
-        conn = self._ensure()
-        try:
-            with conn.cursor() as cur:
-                cur.execute("""
-                    CREATE TABLE IF NOT EXISTS gpt_notes (
-                        id           SERIAL PRIMARY KEY,
-                        stock_symbol TEXT NOT NULL,
-                        note         TEXT NOT NULL,
-                        watchlist    BOOLEAN DEFAULT FALSE,
-                        created_at   TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                        updated_at   TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-                    )
-                """)
-                cur.execute("""
-                    CREATE INDEX IF NOT EXISTS idx_gpt_symbol
-                    ON gpt_notes USING btree (upper(stock_symbol))
-                """)
-                cur.execute("""
-                    ALTER TABLE gpt_notes
-                    ADD COLUMN IF NOT EXISTS watchlist BOOLEAN DEFAULT FALSE
-                """)
-            conn.commit()
-        except Exception as e:
-            conn.rollback()
-            raise RuntimeError(f"Migration failed: {e}")
+        # config is accepted for backward compatibility but is unused because
+        # the connection string lives in one place: supabase_db.SUPABASE_DSN.
+        pass
 
     # ── read ──────────────────────────────────────────────────────
     @st.cache_data(ttl=60, show_spinner=False)
@@ -143,14 +110,13 @@ class GPTNotesDB:
             params += [f"%{search}%", f"%{search}%"]
         where = ("WHERE " + " AND ".join(conds)) if conds else ""
 
-        conn = _self._ensure()
-        try:
-            with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
-                cur.execute(f"SELECT * FROM gpt_notes {where}", params or None)
-                rows = [dict(r) for r in cur.fetchall()]
-        except Exception:
-            conn.rollback()
-            raise
+        rows = execute_query(
+            f"SELECT * FROM gpt_notes {where}",
+            params or None,
+            fetch=True,
+            dict_cursor=True,
+        )
+        rows = [dict(r) for r in rows] if rows else []
 
         for r in rows:
             m = re.search(r"([\d.]+)/10", r["stock_symbol"])
@@ -179,56 +145,22 @@ class GPTNotesDB:
         return f"{symbol} {m.group(1)}" if m else symbol
 
     def add_note(self, symbol, note):
-        conn = self._ensure()
-        try:
-            with conn.cursor() as cur:
-                cur.execute(
-                    "INSERT INTO gpt_notes (stock_symbol, note) VALUES (%s, %s)",
-                    (self._tag(symbol, note), note),
-                )
-            conn.commit()
-        except Exception:
-            conn.rollback()
-            raise
+        add_gpt_note(self._tag(symbol, note), note)
         self._query.clear()
 
     def update_note(self, nid, note, symbol):
-        conn = self._ensure()
-        try:
-            with conn.cursor() as cur:
-                cur.execute(
-                    "UPDATE gpt_notes SET note=%s, stock_symbol=%s, updated_at=%s WHERE id=%s",
-                    (note, self._tag(symbol, note), datetime.now(), nid),
-                )
-            conn.commit()
-        except Exception:
-            conn.rollback()
-            raise
+        execute_query(
+            "UPDATE gpt_notes SET note=%s, stock_symbol=%s, updated_at=%s WHERE id=%s",
+            (note, self._tag(symbol, note), datetime.now(), nid),
+        )
         self._query.clear()
 
     def delete_note(self, nid):
-        conn = self._ensure()
-        try:
-            with conn.cursor() as cur:
-                cur.execute("DELETE FROM gpt_notes WHERE id=%s", (nid,))
-            conn.commit()
-        except Exception:
-            conn.rollback()
-            raise
+        delete_gpt_note(nid)
         self._query.clear()
 
     def toggle_watchlist(self, nid, cur_val):
-        conn = self._ensure()
-        try:
-            with conn.cursor() as cur:
-                cur.execute(
-                    "UPDATE gpt_notes SET watchlist=%s WHERE id=%s",
-                    (not cur_val, nid),
-                )
-            conn.commit()
-        except Exception:
-            conn.rollback()
-            raise
+        toggle_gpt_note_watchlist(nid, cur_val)
         self._query.clear()
 
 

@@ -1180,12 +1180,12 @@ def main():
 
                 def signal_badge(val):
                     badges = {
-                        "BUY": ("#10b981", "#dcfce7"),  # green
-                        "SELL": ("#ef4444", "#fee2e2"),  # red
-                        "LONG": ("#3b82f6", "#dbeafe"),  # blue
-                        "SHORT": ("#f59e0b", "#fef3c7"),  # amber
+                        "BUY": ("#34d399", "#064e3b"),   # green text, dark green bg
+                        "SELL": ("#f87171", "#7f1d1d"),  # red text, dark red bg
+                        "LONG": ("#60a5fa", "#1e3a8a"),  # blue text, dark blue bg
+                        "SHORT": ("#fbbf24", "#78350f"),  # amber text, dark amber bg
                     }
-                    txt, bg = badges.get(val, ("#6b7280", "#f3f4f6"))
+                    txt, bg = badges.get(val, ("#d1d5db", "#374151"))  # gray text, dark gray bg
                     return f"background-color: {bg}; color: {txt}; font-weight: 700; border-radius: 6px; padding: 2px 10px; text-align: center;"
 
                 st.dataframe(

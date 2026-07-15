@@ -140,12 +140,17 @@ def _open_db_connection():
                     CREATE TABLE IF NOT EXISTS StockHistory (
                         symbol TEXT PRIMARY KEY,
                         latest_signal TEXT,
+                        price NUMERIC,
                         date_checked TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                     );
                 """)
                 cur.execute("""
                     CREATE INDEX IF NOT EXISTS idx_date_checked
                     ON StockHistory(date_checked DESC);
+                """)
+                cur.execute("""
+                    ALTER TABLE StockHistory
+                    ADD COLUMN IF NOT EXISTS price NUMERIC;
                 """)
             _DB_CONN.commit()
             return _DB_CONN
@@ -178,10 +183,11 @@ def get_db_connection():
         return _open_db_connection()
 
 
-def save_stock_history(symbol, signal, conn=None):
+def save_stock_history(symbol, signal, price=None, conn=None):
     """
     Insert or update stock history record. Reconnects automatically if the
-    cached connection is closed.
+    cached connection is closed. Stores the latest closing price so the
+    history table can show it without re-fetching market data.
     """
 
     # Normalize symbol by removing common suffixes
@@ -200,6 +206,7 @@ def save_stock_history(symbol, signal, conn=None):
                 CREATE TABLE IF NOT EXISTS StockHistory (
                     symbol TEXT PRIMARY KEY,
                     latest_signal TEXT,
+                    price NUMERIC,
                     date_checked TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                 );
             """)
@@ -210,17 +217,28 @@ def save_stock_history(symbol, signal, conn=None):
                 ON StockHistory(date_checked DESC);
             """)
 
-            # 3️⃣ Insert or Update (UPSERT)
+            # 3️⃣ Ensure price column exists for older tables
+            cur.execute("""
+                ALTER TABLE StockHistory
+                ADD COLUMN IF NOT EXISTS price NUMERIC;
+            """)
+
+            # 4️⃣ Insert or Update (UPSERT)
             cur.execute(
                 """
-                INSERT INTO StockHistory (symbol, latest_signal, date_checked)
-                VALUES (%s, %s, NOW())
+                INSERT INTO StockHistory (symbol, latest_signal, price, date_checked)
+                VALUES (%s, %s, %s, NOW())
                 ON CONFLICT (symbol)
                 DO UPDATE SET
                     latest_signal = EXCLUDED.latest_signal,
+                    price = EXCLUDED.price,
                     date_checked = EXCLUDED.date_checked;
             """,
-                (clean_symbol, signal.upper()),
+                (
+                    clean_symbol,
+                    signal.upper(),
+                    float(price) if price is not None else None,
+                ),
             )
 
             # 4️⃣ Keep only latest 100 records
@@ -246,7 +264,7 @@ def get_stock_history():
         conn = get_db_connection()
         with conn.cursor() as cur:
             cur.execute(
-                "SELECT symbol, latest_signal, date_checked FROM StockHistory ORDER BY date_checked DESC;"
+                "SELECT symbol, latest_signal, price, date_checked FROM StockHistory ORDER BY date_checked DESC;"
             )
             return cur.fetchall()
     except Exception as e:
@@ -331,7 +349,7 @@ def get_matching_stocks():
 
 @st.cache_data(ttl=180)
 def fetch_screener_data():
-    """Fetch stock data from Chartink with caching for 5 minutes"""
+    """Fetch stock data from Chartink with caching and exponential-backoff retries."""
     base_url = "https://chartink.com/screener"
     process_url = "https://chartink.com/screener/process"
 
@@ -343,9 +361,28 @@ def fetch_screener_data():
         "or monthly macd line( 26,12,9 ) > 1 month ago max( 35 , monthly macd line( 26,12,9 ) ) ) ) ) )"
     }
 
+    max_retries = 5
+    backoff = 2
+
     try:
         with requests.session() as s:
-            r_data = s.get(base_url, timeout=10)
+            # Fetch base page with exponential-backoff retries
+            r_data = None
+            last_err = None
+            for attempt in range(max_retries):
+                try:
+                    r_data = s.get(base_url, timeout=10)
+                    r_data.raise_for_status()
+                    break
+                except requests.exceptions.RequestException as e:
+                    last_err = e
+                    if attempt < max_retries - 1:
+                        time.sleep(backoff * (2 ** attempt))
+            if r_data is None:
+                raise requests.exceptions.RequestException(
+                    f"Failed to load Chartink page after {max_retries} attempts: {last_err}"
+                )
+
             soup = bs(r_data.text, "html.parser")
             meta = soup.find("meta", {"name": "csrf-token"})
 
@@ -359,16 +396,36 @@ def fetch_screener_data():
                 "user-agent": "Mozilla/5.0",
             }
 
-            response = s.post(process_url, headers=headers, data=condition, timeout=15)
+            # Post screener query with exponential-backoff retries
+            response = None
+            for attempt in range(max_retries):
+                try:
+                    response = s.post(process_url, headers=headers, data=condition, timeout=15)
+                    response.raise_for_status()
+                    break
+                except requests.exceptions.RequestException as e:
+                    last_err = e
+                    if attempt < max_retries - 1:
+                        time.sleep(backoff * (2 ** attempt))
+            if response is None:
+                raise requests.exceptions.RequestException(
+                    f"Failed to post Chartink screener after {max_retries} attempts: {last_err}"
+                )
 
-            if response.status_code == 200:
-                data = response.json()
-                if "data" in data and data["data"]:
-                    return pd.DataFrame(data["data"])
+            data = response.json()
+            if "data" in data and isinstance(data["data"], list) and data["data"]:
+                return pd.DataFrame(data["data"])
 
             return pd.DataFrame()
 
-    except Exception:
+    except requests.exceptions.RequestException as e:
+        st.warning(f"⚠️ Network error fetching screener data: {e}")
+        return pd.DataFrame()
+    except ValueError as e:
+        st.warning(f"⚠️ Invalid response from screener: {e}")
+        return pd.DataFrame()
+    except Exception as e:
+        st.warning(f"⚠️ Unexpected error fetching screener data: {e}")
         return pd.DataFrame()
 
 
@@ -509,7 +566,9 @@ def render_screener_tab():
 
 
 @st.cache_data(ttl=600)
-def fetch_stock_data(symbol, start_date, end_date, retries=3, delay=5):
+def fetch_stock_data(symbol, start_date, end_date, retries=5, delay=2):
+    """Fetch Yahoo Finance data with exponential backoff and validation."""
+    last_err = None
     for attempt in range(retries):
         try:
             data = yf.download(
@@ -519,84 +578,115 @@ def fetch_stock_data(symbol, start_date, end_date, retries=3, delay=5):
                 interval="1d",
                 auto_adjust=False,
                 threads=True,
+                progress=False,
             )
-            if not data.empty:
-                data.reset_index(inplace=True)
-                if isinstance(data.columns, pd.MultiIndex):
-                    data.columns = data.columns.droplevel(1)
-                return data
+            if data is None:
+                last_err = ValueError(f"No data returned for {symbol}")
+                continue
+            if data.empty:
+                last_err = ValueError(f"Empty dataset returned for {symbol}")
+                continue
+
+            data.reset_index(inplace=True)
+            if isinstance(data.columns, pd.MultiIndex):
+                data.columns = data.columns.droplevel(1)
+            return data
         except requests.exceptions.RequestException as e:
-            st.warning(f"Attempt {attempt + 1} failed: {e}")
+            last_err = e
+            st.warning(f"Network attempt {attempt + 1} failed for {symbol}: {e}")
         except Exception as e:
-            st.warning(f"Attempt {attempt + 1} failed: {e}")
-        time.sleep(delay)
-    raise Exception(f"Failed to fetch data for {symbol} after {retries} attempts")
+            last_err = e
+            st.warning(f"Fetch attempt {attempt + 1} failed for {symbol}: {e}")
+        if attempt < retries - 1:
+            time.sleep(delay * (2 ** attempt))
+    raise Exception(f"Failed to fetch data for {symbol} after {retries} attempts: {last_err}")
+
+
+def validate_stock_data(data, symbol):
+    """Validate that fetched stock data has the required columns and rows."""
+    if data is None:
+        raise ValueError(f"No data returned for {symbol}")
+    if data.empty:
+        raise ValueError(f"Empty dataset returned for {symbol}")
+    if len(data) < 2:
+        raise ValueError(f"Insufficient data for {symbol}: need at least 2 rows")
+    required_cols = {"Open", "High", "Low", "Close", "Volume"}
+    missing = required_cols - set(data.columns)
+    if missing:
+        raise ValueError(f"Missing required columns {missing} for {symbol}")
+    return True
 
 
 def calculate_atr(data, atr_period):
-    data["prev_close"] = data["Close"].shift(1)
-    data["tr1"] = data["High"] - data["Low"]
-    data["tr2"] = abs(data["High"] - data["prev_close"])
-    data["tr3"] = abs(data["Low"] - data["prev_close"])
-    data["TR"] = data[["tr1", "tr2", "tr3"]].max(axis=1)
-    atr = data["TR"].rolling(window=atr_period, min_periods=1).mean()
-    data.drop(["prev_close", "tr1", "tr2", "tr3", "TR"], axis=1, inplace=True)
-    return atr
+    try:
+        data["prev_close"] = data["Close"].shift(1)
+        data["tr1"] = data["High"] - data["Low"]
+        data["tr2"] = abs(data["High"] - data["prev_close"])
+        data["tr3"] = abs(data["Low"] - data["prev_close"])
+        data["TR"] = data[["tr1", "tr2", "tr3"]].max(axis=1)
+        atr = data["TR"].rolling(window=atr_period, min_periods=1).mean()
+        data.drop(["prev_close", "tr1", "tr2", "tr3", "TR"], axis=1, inplace=True)
+        return atr
+    except Exception as e:
+        raise ValueError(f"ATR calculation failed: {e}")
 
 
 def ut_bot(data, key_value=4, atr_period=21):
-    data = data.copy()
-    data["ATR"] = calculate_atr(data, atr_period)
-    data["nLoss"] = key_value * data["ATR"]
-    data["xATRTrailingStop"] = np.nan
-    for i in range(1, len(data)):
-        if (
-            data["Close"].iloc[i] > data["xATRTrailingStop"].iloc[i - 1]
-            and data["Close"].iloc[i - 1] > data["xATRTrailingStop"].iloc[i - 1]
-        ):
-            data.at[data.index[i], "xATRTrailingStop"] = max(
-                data["xATRTrailingStop"].iloc[i - 1],
-                data["Close"].iloc[i] - data["nLoss"].iloc[i],
-            )
-        elif (
-            data["Close"].iloc[i] < data["xATRTrailingStop"].iloc[i - 1]
-            and data["Close"].iloc[i - 1] < data["xATRTrailingStop"].iloc[i - 1]
-        ):
-            data.at[data.index[i], "xATRTrailingStop"] = min(
-                data["xATRTrailingStop"].iloc[i - 1],
-                data["Close"].iloc[i] + data["nLoss"].iloc[i],
-            )
-        elif data["Close"].iloc[i] > data["xATRTrailingStop"].iloc[i - 1]:
-            data.at[data.index[i], "xATRTrailingStop"] = (
-                data["Close"].iloc[i] - data["nLoss"].iloc[i]
-            )
-        else:
-            data.at[data.index[i], "xATRTrailingStop"] = (
-                data["Close"].iloc[i] + data["nLoss"].iloc[i]
-            )
-    data["Position"] = 0
-    for i in range(1, len(data)):
-        if (
-            data["Close"].iloc[i - 1] < data["xATRTrailingStop"].iloc[i - 1]
-            and data["Close"].iloc[i] > data["xATRTrailingStop"].iloc[i - 1]
-        ):
-            data.at[data.index[i], "Position"] = 1
-        elif (
-            data["Close"].iloc[i - 1] > data["xATRTrailingStop"].iloc[i - 1]
-            and data["Close"].iloc[i] < data["xATRTrailingStop"].iloc[i - 1]
-        ):
-            data.at[data.index[i], "Position"] = -1
-        else:
-            data.at[data.index[i], "Position"] = data["Position"].iloc[i - 1]
-    data["Buy"] = (data["Close"] > data["xATRTrailingStop"]) & (
-        data["Close"].shift(1) <= data["xATRTrailingStop"].shift(1)
-    )
-    data["Sell"] = (data["Close"] < data["xATRTrailingStop"]) & (
-        data["Close"].shift(1) >= data["xATRTrailingStop"].shift(1)
-    )
-    data["Buy_Signal"] = np.where(data["Buy"], data["Close"], np.nan)
-    data["Sell_Signal"] = np.where(data["Sell"], data["Close"], np.nan)
-    return data
+    try:
+        data = data.copy()
+        data["ATR"] = calculate_atr(data, atr_period)
+        data["nLoss"] = key_value * data["ATR"]
+        data["xATRTrailingStop"] = np.nan
+        for i in range(1, len(data)):
+            if (
+                data["Close"].iloc[i] > data["xATRTrailingStop"].iloc[i - 1]
+                and data["Close"].iloc[i - 1] > data["xATRTrailingStop"].iloc[i - 1]
+            ):
+                data.at[data.index[i], "xATRTrailingStop"] = max(
+                    data["xATRTrailingStop"].iloc[i - 1],
+                    data["Close"].iloc[i] - data["nLoss"].iloc[i],
+                )
+            elif (
+                data["Close"].iloc[i] < data["xATRTrailingStop"].iloc[i - 1]
+                and data["Close"].iloc[i - 1] < data["xATRTrailingStop"].iloc[i - 1]
+            ):
+                data.at[data.index[i], "xATRTrailingStop"] = min(
+                    data["xATRTrailingStop"].iloc[i - 1],
+                    data["Close"].iloc[i] + data["nLoss"].iloc[i],
+                )
+            elif data["Close"].iloc[i] > data["xATRTrailingStop"].iloc[i - 1]:
+                data.at[data.index[i], "xATRTrailingStop"] = (
+                    data["Close"].iloc[i] - data["nLoss"].iloc[i]
+                )
+            else:
+                data.at[data.index[i], "xATRTrailingStop"] = (
+                    data["Close"].iloc[i] + data["nLoss"].iloc[i]
+                )
+        data["Position"] = 0
+        for i in range(1, len(data)):
+            if (
+                data["Close"].iloc[i - 1] < data["xATRTrailingStop"].iloc[i - 1]
+                and data["Close"].iloc[i] > data["xATRTrailingStop"].iloc[i - 1]
+            ):
+                data.at[data.index[i], "Position"] = 1
+            elif (
+                data["Close"].iloc[i - 1] > data["xATRTrailingStop"].iloc[i - 1]
+                and data["Close"].iloc[i] < data["xATRTrailingStop"].iloc[i - 1]
+            ):
+                data.at[data.index[i], "Position"] = -1
+            else:
+                data.at[data.index[i], "Position"] = data["Position"].iloc[i - 1]
+        data["Buy"] = (data["Close"] > data["xATRTrailingStop"]) & (
+            data["Close"].shift(1) <= data["xATRTrailingStop"].shift(1)
+        )
+        data["Sell"] = (data["Close"] < data["xATRTrailingStop"]) & (
+            data["Close"].shift(1) >= data["xATRTrailingStop"].shift(1)
+        )
+        data["Buy_Signal"] = np.where(data["Buy"], data["Close"], np.nan)
+        data["Sell_Signal"] = np.where(data["Sell"], data["Close"], np.nan)
+        return data
+    except Exception as e:
+        raise ValueError(f"UT Bot calculation failed: {e}")
 
 
 @st.cache_data
@@ -997,21 +1087,23 @@ def main():
                             start_date.strftime("%Y-%m-%d"),
                             end_date.strftime("%Y-%m-%d"),
                         )
-                        if data.empty:
-                            st.error(f"No data for: {full_symbol}")
-                            return
+                        validate_stock_data(data, full_symbol)
                         analyzed_data = ut_bot(data, key_value, atr_period)
 
                     # Metrics Row
                     current_price = round(analyzed_data["Close"].iloc[-1], 2)
-                    price_change = round(
-                        analyzed_data["Close"].iloc[-1]
-                        - analyzed_data["Close"].iloc[-2],
-                        2,
-                    )
-                    price_change_pct = round(
-                        (price_change / analyzed_data["Close"].iloc[-2]) * 100, 2
-                    )
+                    if len(analyzed_data) >= 2:
+                        price_change = round(
+                            analyzed_data["Close"].iloc[-1]
+                            - analyzed_data["Close"].iloc[-2],
+                            2,
+                        )
+                        price_change_pct = round(
+                            (price_change / analyzed_data["Close"].iloc[-2]) * 100, 2
+                        )
+                    else:
+                        price_change = 0.0
+                        price_change_pct = 0.0
 
                     # Fetch company info for name
                     try:
@@ -1085,9 +1177,13 @@ def main():
 
                             # Determine what to save
                             if latest_signal in ["BUY", "SELL"]:
-                                save_stock_history(full_symbol, latest_signal, conn)
+                                save_stock_history(
+                                    full_symbol, latest_signal, current_price, conn
+                                )
                             elif position_text in ["Long", "Short"]:
-                                save_stock_history(full_symbol, position_text, conn)
+                                save_stock_history(
+                                    full_symbol, position_text, current_price, conn
+                                )
                         except Exception as db_err:
                             st.sidebar.error(f"History log failed: {db_err}")
 
@@ -1118,7 +1214,7 @@ def main():
             history = get_stock_history()
             if history:
                 h_df = pd.DataFrame(
-                    history, columns=["Symbol", "Signal", "Date Checked"]
+                    history, columns=["Symbol", "Signal", "Price", "Date Checked"]
                 )
 
                 # Ensure we have data
@@ -1126,7 +1222,11 @@ def main():
                     # Filter out NEUTRAL if it exists
                     # h_df = h_df[h_df["Signal"] != "NEUTRAL"]
 
-                    # Format timestamp here
+                    # Format price and timestamp
+                    h_df["Price"] = h_df["Price"].apply(
+                        lambda x: f"₹{float(x):,.2f}" if pd.notna(x) and x != "" else "—"
+                    )
+
                     h_df["Date Checked"] = pd.to_datetime(
                         h_df["Date Checked"]
                     ).dt.strftime("%d %b %I:%M %p")

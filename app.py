@@ -186,7 +186,7 @@ def get_stock_history():
         conn = get_db_connection()
         with conn.cursor() as cur:
             cur.execute(
-                "SELECT symbol, latest_signal, date_checked FROM stockhistory ORDER BY date_checked DESC;"
+                "SELECT symbol, latest_signal, price, date_checked FROM stockhistory ORDER BY date_checked DESC;"
             )
             return cur.fetchall()
     except Exception as e:
@@ -1163,7 +1163,11 @@ def main():
             history = get_stock_history()
             if history:
                 h_df = pd.DataFrame(
-                    history, columns=["Symbol", "Signal", "Date Checked"]
+                    history, columns=["Symbol", "Signal", "Price", "Date Checked"]
+                )
+
+                h_df["Price"] = h_df["Price"].apply(
+                    lambda x: f"₹{float(x):,.2f}" if pd.notna(x) and x != "" else "—"
                 )
 
                 h_df["Date Checked"] = pd.to_datetime(

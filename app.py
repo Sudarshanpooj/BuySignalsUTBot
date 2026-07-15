@@ -1170,16 +1170,26 @@ def main():
                     lambda x: f"₹{float(x):,.2f}" if pd.notna(x) and x != "" else "—"
                 )
 
-                h_df["Date Checked"] = pd.to_datetime(
-                    h_df["Date Checked"]
-                ).dt.strftime("%d %b %I:%M %p")
+                # Supabase stores CURRENT_TIMESTAMP in UTC. Convert to IST before display.
+                h_df["Date Checked"] = (
+                    pd.to_datetime(h_df["Date Checked"])
+                    .dt.tz_localize("UTC")
+                    .dt.tz_convert("Asia/Kolkata")
+                    .dt.strftime("%d %b %I:%M %p")
+                )
 
-                def color_signal(val):
-                    color = "green" if val == "BUY" else "red" if val == "SELL" else "gray"
-                    return f"color: {color}; font-weight: bold"
+                def signal_badge(val):
+                    badges = {
+                        "BUY": ("#10b981", "#dcfce7"),  # green
+                        "SELL": ("#ef4444", "#fee2e2"),  # red
+                        "LONG": ("#3b82f6", "#dbeafe"),  # blue
+                        "SHORT": ("#f59e0b", "#fef3c7"),  # amber
+                    }
+                    txt, bg = badges.get(val, ("#6b7280", "#f3f4f6"))
+                    return f"background-color: {bg}; color: {txt}; font-weight: 700; border-radius: 6px; padding: 2px 10px; text-align: center;"
 
                 st.dataframe(
-                    h_df.style.map(color_signal, subset=["Signal"]),
+                    h_df.style.map(signal_badge, subset=["Signal"]),
                     use_container_width=True,
                     hide_index=True,
                 )

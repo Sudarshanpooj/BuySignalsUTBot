@@ -9,6 +9,8 @@ import psycopg2.extras
 import streamlit as st
 import yfinance as yf
 
+from supabase_db import get_db_connection
+
 # ══════════════════════════════════════════════════════════════════
 #  PRICE CACHE  —  lives in st.session_state, filled by a background
 #  thread so it NEVER blocks the page from rendering.
@@ -81,47 +83,16 @@ def _ensure_prices_loading(syms: tuple):
 
 
 # ══════════════════════════════════════════════════════════════════
-#  DATABASE  (PostgreSQL via psycopg2)
+#  DATABASE  (Supabase PostgreSQL via shared supabase_db module)
 # ══════════════════════════════════════════════════════════════════
 
 
 class GPTNotesDB:
     def __init__(self):
-        self._db_url = os.environ.get("DATABASE_URL")
-        self._conn = None
-        self._connect_with_retry()
         self._migrate()
 
-    def _connect(self):
-        self._conn = psycopg2.connect(self._db_url, connect_timeout=10)
-        self._conn.autocommit = False
-
-    def _connect_with_retry(self, retries: int = 5, delay: float = 2.0):
-        """Retry initial connect to ride out transient DNS/network blips."""
-        last_err = None
-        for attempt in range(retries):
-            try:
-                self._connect()
-                return
-            except Exception as e:
-                last_err = e
-                if attempt < retries - 1:
-                    time.sleep(delay)
-        raise RuntimeError(
-            f"Failed to connect to PostgreSQL after {retries} attempts: {last_err}"
-        )
-
     def _ensure(self):
-        """Return a live connection, reconnecting (with retry) if necessary."""
-        try:
-            if self._conn is None or self._conn.closed:
-                self._connect_with_retry()
-            else:
-                with self._conn.cursor() as cur:
-                    cur.execute("SELECT 1")
-        except Exception:
-            self._connect_with_retry()
-        return self._conn
+        return get_db_connection()
 
     def _migrate(self):
         conn = self._ensure()
@@ -133,19 +104,18 @@ class GPTNotesDB:
                         stock_symbol TEXT NOT NULL,
                         note         TEXT NOT NULL,
                         watchlist    BOOLEAN DEFAULT FALSE,
-                        archived     BOOLEAN DEFAULT FALSE,
                         created_at   TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                         updated_at   TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                     )
                 """)
-                for col_sql in [
-                    "ALTER TABLE gpt_notes ADD COLUMN IF NOT EXISTS watchlist BOOLEAN DEFAULT FALSE",
-                    "ALTER TABLE gpt_notes ADD COLUMN IF NOT EXISTS archived BOOLEAN DEFAULT FALSE",
-                ]:
-                    try:
-                        cur.execute(col_sql)
-                    except Exception:
-                        conn.rollback()
+                cur.execute("""
+                    CREATE INDEX IF NOT EXISTS idx_gpt_symbol
+                    ON gpt_notes USING btree (upper(stock_symbol))
+                """)
+                cur.execute("""
+                    ALTER TABLE gpt_notes
+                    ADD COLUMN IF NOT EXISTS watchlist BOOLEAN DEFAULT FALSE
+                """)
             conn.commit()
         except Exception as e:
             conn.rollback()
@@ -153,11 +123,9 @@ class GPTNotesDB:
 
     # ── read ──────────────────────────────────────────────────────
     @st.cache_data(ttl=60, show_spinner=False)
-    def _query(_self, search, sort_by, asc, show_archived, watchlist_only):
+    def _query(_self, search, sort_by, asc, watchlist_only):
         """Cached DB query — re-runs at most once per minute unless cache busted."""
         conds, params = [], []
-        if not show_archived:
-            conds.append("(archived IS NULL OR archived = FALSE)")
         if watchlist_only:
             conds.append("watchlist = TRUE")
         if search and search.strip():
@@ -191,10 +159,9 @@ class GPTNotesDB:
         search=None,
         sort_by="updated_at",
         asc=False,
-        show_archived=False,
         watchlist_only=False,
     ):
-        return self._query(search or "", sort_by, asc, show_archived, watchlist_only)
+        return self._query(search or "", sort_by, asc, watchlist_only)
 
     # ── write ─────────────────────────────────────────────────────
     def _tag(self, symbol, note):
@@ -246,20 +213,6 @@ class GPTNotesDB:
             with conn.cursor() as cur:
                 cur.execute(
                     "UPDATE gpt_notes SET watchlist=%s WHERE id=%s",
-                    (not cur_val, nid),
-                )
-            conn.commit()
-        except Exception:
-            conn.rollback()
-            raise
-        self._query.clear()
-
-    def toggle_archive(self, nid, cur_val):
-        conn = self._ensure()
-        try:
-            with conn.cursor() as cur:
-                cur.execute(
-                    "UPDATE gpt_notes SET archived=%s WHERE id=%s",
                     (not cur_val, nid),
                 )
             conn.commit()
@@ -446,6 +399,7 @@ html,body,[class*="css"]{font-family:'Mulish',sans-serif!important}
                 label_visibility="collapsed",
             )
 
+
         if "Score" in sort_opt:
             sort_by = "score"
         elif "Price Chng" in sort_opt:
@@ -464,7 +418,6 @@ html,body,[class*="css"]{font-family:'Mulish',sans-serif!important}
                 search=search,
                 sort_by=sort_by,
                 asc=asc,
-                show_archived=False,
                 watchlist_only=(filt == "Watchlist ⭐"),
             )
 

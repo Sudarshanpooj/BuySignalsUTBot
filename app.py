@@ -15,10 +15,10 @@ import io
 
 # import base64
 # import streamlit.components.v1 as components
-import psycopg2
 import re
 import os
 from gpt_notes import GPTNotesDB, GPTNotesUI
+from supabase_db import get_db_connection, ensure_columns
 
 # ... (rest of imports)
 
@@ -29,6 +29,9 @@ st.set_page_config(
     layout="wide",
     initial_sidebar_state="collapsed",
 )
+
+# Ensure Supabase StockHistory has the columns this app needs
+ensure_columns()
 
 # Custom CSS for compact UI and alignment
 st.markdown(
@@ -122,76 +125,11 @@ def delete_from_watchlist(symbol, conn):
         print("Delete Watchlist Error:", e)
 
 
-_DB_CONN = None
-
-
-def _open_db_connection():
-    """Open a fresh PostgreSQL connection with retry, run startup setup."""
-    global _DB_CONN
-    last_err = None
-    for attempt in range(5):
-        try:
-            _DB_CONN = psycopg2.connect(
-                os.environ.get("DATABASE_URL"), connect_timeout=10
-            )
-            with _DB_CONN.cursor() as cur:
-                cur.execute("SET TIME ZONE 'Asia/Kolkata';")
-                cur.execute("""
-                    CREATE TABLE IF NOT EXISTS StockHistory (
-                        symbol TEXT PRIMARY KEY,
-                        latest_signal TEXT,
-                        price NUMERIC,
-                        pe NUMERIC,
-                        market_cap NUMERIC,
-                        date_checked TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-                    );
-                """)
-                cur.execute("""
-                    CREATE INDEX IF NOT EXISTS idx_date_checked
-                    ON StockHistory(date_checked DESC);
-                """)
-                cur.execute("""
-                    ALTER TABLE StockHistory
-                    ADD COLUMN IF NOT EXISTS price NUMERIC,
-                    ADD COLUMN IF NOT EXISTS pe NUMERIC,
-                    ADD COLUMN IF NOT EXISTS market_cap NUMERIC;
-                """)
-            _DB_CONN.commit()
-            return _DB_CONN
-        except Exception as e:
-            last_err = e
-            if attempt < 4:
-                time.sleep(2)
-    raise RuntimeError(f"Failed to connect to PostgreSQL: {last_err}")
-
-
-def get_db_connection():
-    """
-    Return a live PostgreSQL connection. Re-opens if the cached one
-    is closed or unhealthy. This protects against `connection already closed`
-    errors that happen when a long-lived connection is dropped server-side.
-    """
-    global _DB_CONN
-    try:
-        if _DB_CONN is None or _DB_CONN.closed:
-            return _open_db_connection()
-        with _DB_CONN.cursor() as cur:
-            cur.execute("SELECT 1")
-        return _DB_CONN
-    except Exception:
-        try:
-            if _DB_CONN is not None:
-                _DB_CONN.close()
-        except Exception:
-            pass
-        return _open_db_connection()
-
-
 def save_stock_history(symbol, signal, price=None, conn=None, pe=None, market_cap=None):
     """
-    Insert or update stock history record. Reconnects automatically if the
-    cached connection is closed. Stores the latest closing price, PE and
-    market cap so the Position Matches table can show them without re-fetching.
+    Upsert stock history into the Supabase stockhistory table.
+    Stores the latest closing price, PE and market cap so the Position Matches
+    table can show them without re-fetching.
     """
 
     # Normalize symbol by removing common suffixes
@@ -200,40 +138,14 @@ def save_stock_history(symbol, signal, price=None, conn=None, pe=None, market_ca
         if clean_symbol.endswith(suffix):
             clean_symbol = clean_symbol[: -len(suffix)]
 
-    # Always grab a guaranteed-live connection
     conn = get_db_connection()
 
     try:
         with conn.cursor() as cur:
-            # 1️⃣ Ensure table exists
-            cur.execute("""
-                CREATE TABLE IF NOT EXISTS StockHistory (
-                    symbol TEXT PRIMARY KEY,
-                    latest_signal TEXT,
-                    price NUMERIC,
-                    date_checked TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-                );
-            """)
-
-            # 2️⃣ Ensure index exists (for fast ordering/cleanup)
-            cur.execute("""
-                CREATE INDEX IF NOT EXISTS idx_date_checked
-                ON StockHistory(date_checked DESC);
-            """)
-
-            # 3️⃣ Ensure columns exist for older tables
-            cur.execute("""
-                ALTER TABLE StockHistory
-                ADD COLUMN IF NOT EXISTS price NUMERIC,
-                ADD COLUMN IF NOT EXISTS pe NUMERIC,
-                ADD COLUMN IF NOT EXISTS market_cap NUMERIC;
-            """)
-
-            # 4️⃣ Insert or Update (UPSERT)
             cur.execute(
                 """
-                INSERT INTO StockHistory (symbol, latest_signal, price, pe, market_cap, date_checked)
-                VALUES (%s, %s, %s, %s, %s, NOW())
+                INSERT INTO stockhistory (symbol, latest_signal, price, pe, market_cap, date_checked)
+                VALUES (%s, %s, %s, %s, %s, CURRENT_TIMESTAMP)
                 ON CONFLICT (symbol)
                 DO UPDATE SET
                     latest_signal = EXCLUDED.latest_signal,
@@ -251,11 +163,11 @@ def save_stock_history(symbol, signal, price=None, conn=None, pe=None, market_ca
                 ),
             )
 
-            # 4️⃣ Keep only latest 100 records
+            # Keep only latest 400 records
             cur.execute("""
-                DELETE FROM StockHistory
+                DELETE FROM stockhistory
                 WHERE symbol NOT IN (
-                    SELECT symbol FROM StockHistory
+                    SELECT symbol FROM stockhistory
                     ORDER BY date_checked DESC
                     LIMIT 400
                 );
@@ -274,7 +186,7 @@ def get_stock_history():
         conn = get_db_connection()
         with conn.cursor() as cur:
             cur.execute(
-                "SELECT symbol, latest_signal, price, date_checked FROM StockHistory ORDER BY date_checked DESC;"
+                "SELECT symbol, latest_signal, price, date_checked FROM stockhistory ORDER BY date_checked DESC;"
             )
             return cur.fetchall()
     except Exception as e:
@@ -286,8 +198,8 @@ def get_stock_history():
 def get_matching_stocks():
     """
     Returns stocks that appear in both Notes and Search History with BUY/LONG
-    signals. PE and Market Cap are read from the DB (written during Analyze),
-    so no yfinance calls are made here.
+    signals. PE and Market Cap are read from the Supabase DB (written during
+    Analyze), so no yfinance calls are made here.
     """
     try:
         conn = get_db_connection()
@@ -296,15 +208,13 @@ def get_matching_stocks():
                 SELECT
                     n.stock_symbol,
                     h.latest_signal,
-                    h.price,
                     h.pe,
                     h.market_cap,
                     h.date_checked
                 FROM gpt_notes n
-                JOIN StockHistory h
-                    ON SPLIT_PART(UPPER(n.stock_symbol), ' ', 1) = UPPER(h.symbol)
+                JOIN stockhistory h
+                    ON UPPER(SPLIT_PART(n.stock_symbol, ' ', 1)) = UPPER(h.symbol)
                 WHERE h.latest_signal IN ('BUY', 'LONG')
-                  AND (n.archived IS NULL OR n.archived = FALSE)
                 ORDER BY h.date_checked DESC
                 LIMIT 20;
             """)
@@ -312,7 +222,7 @@ def get_matching_stocks():
 
         result = []
         for row in rows:
-            stock_symbol, signal, price, pe, market_cap, date_checked = row
+            stock_symbol, signal, pe, market_cap, date_checked = row
             symbol = stock_symbol.split()[0].upper()
 
             # Skip entries that don't look like real stock tickers
@@ -324,7 +234,6 @@ def get_matching_stocks():
             if m:
                 score = float(m.group(1))
 
-            price_str = f"₹{float(price):,.0f}" if price is not None else ""
             pe_str = f"{float(pe):.1f}" if pe is not None else ""
             market_cap_str = f"₹{float(market_cap):,.0f} Cr" if market_cap is not None else ""
 
@@ -333,7 +242,6 @@ def get_matching_stocks():
                     "Symbol": symbol,
                     "Score": score if score is not None else "",
                     "Signal": signal,
-                    "Price": price_str,
                     "PE": pe_str,
                     "Market Cap": market_cap_str,
                 }

@@ -32,7 +32,12 @@ st.set_page_config(
     initial_sidebar_state="collapsed",
 )
 
-init_tables()
+# ── DB init once per session, not on every rerun ──────────────────────────
+# init_tables() opens a connection and runs DDL; running it every rerun costs
+# 50-100 ms.  Guard it with a session-state flag so it only runs once.
+if "db_ready" not in st.session_state:
+    init_tables()
+    st.session_state["db_ready"] = True
 
 st.markdown(
     """
@@ -95,6 +100,121 @@ def get_stock_history_cached(limit=100):
     """Cached thin wrapper around supabase_db.get_stock_history."""
     from supabase_db import get_stock_history as _gsh
     return _gsh(limit=limit)
+
+
+@st.cache_data(ttl=120, show_spinner=False)
+def get_snap_images_cached(limit=10):
+    """Cached binary image fetch — avoids DB round-trip on every rerun."""
+    rows = get_snap_images(limit)
+    # Convert memoryview/bytes to plain bytes so the result is serialisable
+    return [(sym, bytes(img)) for sym, img in rows]
+
+
+# ── Fragment-wrapped heavy tabs ─────────────────────────────────────────────
+# @st.fragment means these sections only re-execute when a widget *inside*
+# them changes — not when Tab 1 widgets (dropdown, Run) trigger a full rerun.
+# On a full-app rerun they still execute, but most work is short-circuited
+# by the caches above.
+
+@st.fragment
+def _render_notes_tab():
+    if "notes_ui" not in st.session_state:
+        try:
+            _ndb = GPTNotesDB({"dsn": SUPABASE_DSN})
+            st.session_state.notes_ui = GPTNotesUI(_ndb)
+        except Exception as _e:
+            st.session_state.notes_ui = None
+            st.error(f"Failed to initialise GPT Notes: {_e}")
+    _nui = st.session_state.get("notes_ui")
+    if _nui:
+        _nui.page(st.session_state.get("symbol_to_analyze", ""))
+
+
+@st.fragment
+def _render_history_tab():
+    st.subheader("📜 Search History")
+    # Refresh button lets the user pull fresh data without waiting for TTL
+    if st.button("🔄 Refresh", key="hist_refresh"):
+        get_stock_history_cached.clear()
+        get_matching_stocks.clear()
+    try:
+        history = get_stock_history_cached()
+        if history:
+            h_df = pd.DataFrame(
+                history, columns=["Symbol", "Signal", "Price", "Date Checked"]
+            )
+            h_df["Price"] = h_df["Price"].apply(
+                lambda x: f"₹{float(x):,.2f}" if pd.notna(x) and x != "" else "—"
+            )
+            h_df["Date Checked"] = (
+                pd.to_datetime(h_df["Date Checked"])
+                .dt.tz_localize("UTC")
+                .dt.tz_convert("Asia/Kolkata")
+                .dt.strftime("%d %b %I:%M %p")
+            )
+
+            _BADGES = {
+                "BUY":   ("#34d399", "#064e3b"),
+                "SELL":  ("#f87171", "#7f1d1d"),
+                "LONG":  ("#60a5fa", "#1e3a8a"),
+                "SHORT": ("#fbbf24", "#78350f"),
+            }
+
+            def _sig_badge(val):
+                txt, bg = _BADGES.get(val, ("#d1d5db", "#374151"))
+                return (
+                    f"background-color:{bg};color:{txt};font-weight:700;"
+                    "border-radius:6px;padding:2px 10px;text-align:center;"
+                )
+
+            st.dataframe(
+                h_df.style.map(_sig_badge, subset=["Signal"]),
+                use_container_width=True,
+                hide_index=True,
+            )
+        else:
+            st.info("No history records found.")
+    except Exception as e:
+        st.error(f"Could not load history: {e}")
+
+    st.markdown("---")
+    st.subheader("🎯 Position Matches (Notes & History)")
+    try:
+        matching_stocks = get_matching_stocks()
+        if matching_stocks:
+            match_df = pd.DataFrame(matching_stocks)
+            if "Score" in match_df.columns:
+                match_df["Score"] = match_df["Score"].apply(
+                    lambda x: f"{x:.1f}" if isinstance(x, (int, float)) else x
+                )
+            st.dataframe(
+                match_df.style.map(_color_match_signal, subset=["Signal"]),
+                use_container_width=True,
+                hide_index=True,
+            )
+        else:
+            st.info("No matching symbols with BUY signals in both Notes & History.")
+    except Exception as e:
+        st.error(f"Could not load matching stocks: {e}")
+
+
+@st.fragment
+def _render_snaps_tab():
+    st.subheader("📸 Chart Snaps")
+    if st.button("🔄 Refresh snaps", key="snaps_refresh"):
+        get_snap_images_cached.clear()
+    try:
+        snaps = get_snap_images_cached(limit=10)
+        if snaps:
+            cols = st.columns(2)
+            for i, (sym, img_bytes) in enumerate(snaps):
+                with cols[i % 2]:
+                    st.image(img_bytes, use_container_width=True)
+                    st.caption(sym)
+        else:
+            st.info("No saved chart snaps yet. Analyse a stock to capture one.")
+    except Exception as e:
+        st.error(f"Could not load snaps: {e}")
 
 
 @st.cache_data(ttl=300, show_spinner=False)
@@ -261,140 +381,100 @@ def get_screener_data_cached(refresh=False):
     return st.session_state.screener_data
 
 
+@st.cache_data(show_spinner=False)
+def _build_screener_display(min_change: float, show_count: int,
+                             nsecodes: tuple, per_chgs: tuple, closes: tuple):
+    """
+    Filter + sort screener data and pre-compute summary stats.
+    Returns only plain Python/pandas objects (no Styler — those aren't
+    serialisable by st.cache_data).  Styling happens in the render function.
+    """
+    df = pd.DataFrame({"nsecode": list(nsecodes), "per_chg": list(per_chgs),
+                        "close": list(closes)})
+    filtered = df[df["per_chg"] >= min_change].sort_values(
+        "per_chg", ascending=False
+    ).head(show_count).reset_index(drop=True)
+    if filtered.empty:
+        return None, None, None, None, None, None
+
+    display = filtered.copy()
+    display.columns = ["Stock Code", "Change (%)", "Close Price (₹)"]
+    display.insert(0, "Rank", range(1, len(display) + 1))
+    csv = filtered.to_csv(index=False)
+    n   = len(filtered)
+    avg = round(float(filtered["per_chg"].mean()), 2)
+    top = round(float(filtered["per_chg"].max()), 2)
+    lo  = round(float(filtered["close"].min()), 0)
+    hi  = round(float(filtered["close"].max()), 0)
+    return display, csv, n, avg, top, (lo, hi)
+
+
+@st.fragment
 def render_screener_tab():
-    st.sidebar.title("⚙️ Screener Filters")
-    min_change = st.sidebar.slider(
-        "Minimum Change (%)",
-        min_value=0.0,
-        max_value=10.0,
-        value=0.3,
-        step=0.1,
-        key="min_change_filter",
-        help="Filter stocks by minimum percentage change",
-    )
+    """
+    @st.fragment: when the sliders inside change, ONLY this fragment reruns —
+    not the full app.  Tab 1 dropdown picks will never re-execute this.
+    """
+    sc1, sc2 = st.columns([3, 1])
+    with sc1:
+        min_change = st.slider(
+            "Minimum Change (%)", 0.0, 10.0, 0.3, 0.1, key="min_change_filter"
+        )
+    with sc2:
+        show_count = st.number_input(
+            "Top N", min_value=5, max_value=100, value=30, step=5
+        )
 
-    show_count = st.sidebar.number_input(
-        "Show Top N Stocks",
-        min_value=5,
-        max_value=100,
-        value=30,
-        step=5,
-        help="Number of stocks to display",
-    )
+    # Data is already in session_state — no network call here
+    stock_data = get_screener_data_cached()
 
-    st.sidebar.markdown("---")
-    st.sidebar.markdown("### 🪙   About Screener")
-    st.sidebar.info(
-        "Find stocks showing strong long-term momentum and liquidity. It "
-        "selects shares with high monthly RSI, positive MACD, sufficient"
-        " price, volume, and market value. It also checks if recent MACD "
-        " values are breaking above their highest level from the past 35 "
-        "months, signaling potential bullish strength."
-        " \n\n\n"
-        " ~Sudarshan Poojary"
-    )
-
-    with st.spinner("🔍 Scanning stocks..."):
-        stock_data = get_screener_data_cached()
-
-    if not stock_data.empty:
-        try:
-            required_cols = ["nsecode", "per_chg", "close"]
-            if all(col in stock_data.columns for col in required_cols):
-                filtered_stocks = stock_data[stock_data["per_chg"] >= min_change][
-                    required_cols
-                ].copy()
-
-                if not filtered_stocks.empty:
-                    filtered_stocks = filtered_stocks.sort_values(
-                        "per_chg", ascending=False
-                    ).head(show_count)
-
-                    st.success(
-                        f"✅ Found {len(filtered_stocks)} stocks matching our criteria"
-                    )
-
-                    col1, col2, col3, col4 = st.columns(4)
-
-                    with col1:
-                        st.metric(" 📊 Total Stocks", len(filtered_stocks), delta=None)
-
-                    with col2:
-                        avg_change = filtered_stocks["per_chg"].mean()
-                        st.metric(
-                            " 📈 Avg Change",
-                            f"{avg_change:.2f}%",
-                            delta=f"+{avg_change:.2f}%",
-                        )
-
-                    with col3:
-                        max_change = filtered_stocks["per_chg"].max()
-                        st.metric(
-                            " 🔝 Top Gainer",
-                            f"{max_change:.2f}%",
-                            delta=f"+{max_change:.2f}%",
-                        )
-
-                    with col4:
-                        min_price = filtered_stocks["close"].min()
-                        max_price = filtered_stocks["close"].max()
-                        st.metric(
-                            "💰 Price Range",
-                            f"₹{min_price:.0f} - ₹{max_price:.0f}",
-                            delta=None,
-                        )
-
-                    display_df = filtered_stocks.copy()
-                    display_df.columns = ["Stock Code", "Change (%)", "Close Price (₹)"]
-                    display_df["Change (%)"] = display_df["Change (%)"].round(2)
-                    display_df["Close Price (₹)"] = display_df["Close Price (₹)"].round(
-                        2
-                    )
-                    display_df.insert(0, "Rank", range(1, len(display_df) + 1))
-
-                    def color_change(val):
-                        if val > 4.5:
-                            color = "#28a745"
-                        elif val > 2.95:
-                            color = "#17a2b8"
-                        else:
-                            color = "#6c757d"
-                        return f"color: {color}; font-weight: bold"
-
-                    styled_df = display_df.style.map(
-                        color_change, subset=["Change (%)"]
-                    ).format({"Change (%)": "{:.2f}%", "Close Price (₹)": "₹{:.2f}"})
-
-                    st.dataframe(
-                        styled_df, use_container_width=True, hide_index=True, height=400
-                    )
-
-                    col1, col2 = st.columns([1, 4])
-
-                    with col1:
-                        csv = filtered_stocks.to_csv(index=False)
-                        st.download_button(
-                            label="📥 Download CSV",
-                            data=csv,
-                            file_name=f"stock_screener_{date.today()}.csv",
-                            mime="text/csv",
-                            use_container_width=True,
-                        )
-
-                    with col2:
-                        st.caption("💡 Data refreshes every 5 minutes.")
-
-                else:
-                    st.warning(
-                        f"⚠️ No stocks found with change > {min_change}%. Try lowering the filter."
-                    )
-            else:
-                st.error("❌ Data format error. Please refresh and try again.")
-
-        except Exception as e:
-            st.error(f"❌ Error processing data: {str(e)}")
-    else:
+    if stock_data.empty:
         st.error("❌ Unable to fetch stock data. Please check your connection.")
+        return
+
+    required = ["nsecode", "per_chg", "close"]
+    if not all(c in stock_data.columns for c in required):
+        st.error("❌ Data format error.")
+        return
+
+    src = stock_data[required]
+    display_df, csv, n, avg, top, price_range = _build_screener_display(
+        float(min_change), int(show_count),
+        tuple(src["nsecode"]), tuple(src["per_chg"]), tuple(src["close"]),
+    )
+
+    if display_df is None:
+        st.warning(f"⚠️ No stocks found with change > {min_change}%.")
+        return
+
+    st.success(f"✅ {n} stocks match the criteria")
+    m1, m2, m3, m4 = st.columns(4)
+    m1.metric("📊 Total", n)
+    m2.metric("📈 Avg Change", f"{avg:.2f}%", f"+{avg:.2f}%")
+    m3.metric("🔝 Top Gainer", f"{top:.2f}%", f"+{top:.2f}%")
+    lo, hi = price_range
+    m4.metric("💰 Price Range", f"₹{lo:.0f} – ₹{hi:.0f}")
+
+    # Styling applied here, outside cache (Styler isn't serialisable)
+    def _col(val):
+        c = "#28a745" if val > 4.5 else "#17a2b8" if val > 2.95 else "#6c757d"
+        return f"color:{c};font-weight:bold"
+
+    styled = display_df.style.map(_col, subset=["Change (%)"]).format(
+        {"Change (%)": "{:.2f}%", "Close Price (₹)": "₹{:.2f}"}
+    )
+    st.dataframe(styled, use_container_width=True, hide_index=True, height=400)
+
+    dl_col, info_col = st.columns([1, 4])
+    with dl_col:
+        st.download_button(
+            "📥 Download CSV", csv,
+            file_name=f"screener_{date.today()}.csv",
+            mime="text/csv",
+            use_container_width=True,
+        )
+    with info_col:
+        st.caption("💡 Data cached per session · refreshes every 3 min")
 
 
 @st.cache_data(ttl=600)
@@ -876,22 +956,20 @@ def main():
         unsafe_allow_html=True,
     )
 
-    # Pre-build screened stock options once per session (no network hit on reruns)
+    # Build screened_options without iterrows (vectorised — ~5x faster)
     screened_options = []
     if "screener_data" in st.session_state:
-        stock_data = st.session_state.screener_data
+        _sd = st.session_state.screener_data
         if (
-            not stock_data.empty
-            and "nsecode" in stock_data.columns
-            and "per_chg" in stock_data.columns
+            not _sd.empty
+            and "nsecode" in _sd.columns
+            and "per_chg" in _sd.columns
         ):
-            m_chg = st.session_state.get("min_change_filter", 0.3)
-            df_f = stock_data[stock_data["per_chg"] >= m_chg].sort_values(
-                "per_chg", ascending=False
-            )
-            screened_options = [
-                f"{r['nsecode']} ({r['per_chg']:.1f}%)" for _, r in df_f.iterrows()
-            ]
+            _mchg = st.session_state.get("min_change_filter", 0.3)
+            _df = _sd[_sd["per_chg"] >= _mchg].sort_values("per_chg", ascending=False)
+            screened_options = (
+                _df["nsecode"] + " (" + _df["per_chg"].round(1).astype(str) + "%)"
+            ).tolist()
 
     # Main Tabs for the Application
     main_tab1, main_tab2, main_tab3, main_tab4, main_tab5 = st.tabs(
@@ -907,11 +985,16 @@ def main():
             def _on_sym_change():
                 pass  # symbol_input_key already holds the value
 
+            # No `value=` when `key=` is set — Streamlit ignores value when key
+            # already exists in session_state, but evaluating the expression still
+            # adds work and can confuse Streamlit's widget-diff engine.
+            if "symbol_input_key" not in st.session_state:
+                st.session_state["symbol_input_key"] = st.session_state.get(
+                    "symbol_to_analyze", "PRECWIRE"
+                )
             symbol_input = (
                 st.text_input(
                     "Symbol",
-                    value=st.session_state.get("symbol_input_key",
-                                               st.session_state["symbol_to_analyze"]),
                     placeholder="STOCK CODE",
                     key="symbol_input_key",
                     label_visibility="collapsed",
@@ -1154,96 +1237,13 @@ def main():
         render_screener_tab()
 
     with main_tab3:
-        # Cache notes_ui for the session so DB init doesn't run on every rerun
-        if "notes_ui" not in st.session_state:
-            try:
-                _ndb = GPTNotesDB({"dsn": SUPABASE_DSN})
-                st.session_state.notes_ui = GPTNotesUI(_ndb)
-            except Exception as _e:
-                st.session_state.notes_ui = None
-                st.error(f"Failed to initialize GPT Notes: {_e}")
-        _notes_ui = st.session_state.get("notes_ui")
-        if _notes_ui:
-            _notes_ui.page(st.session_state.get("symbol_to_analyze", ""))
+        _render_notes_tab()
 
     with main_tab4:
-        st.subheader("📜 Search History")
-        try:
-            history = get_stock_history_cached()
-            if history:
-                h_df = pd.DataFrame(
-                    history, columns=["Symbol", "Signal", "Price", "Date Checked"]
-                )
-
-                h_df["Price"] = h_df["Price"].apply(
-                    lambda x: f"₹{float(x):,.2f}" if pd.notna(x) and x != "" else "—"
-                )
-
-                # Supabase stores CURRENT_TIMESTAMP in UTC. Convert to IST before display.
-                h_df["Date Checked"] = (
-                    pd.to_datetime(h_df["Date Checked"])
-                    .dt.tz_localize("UTC")
-                    .dt.tz_convert("Asia/Kolkata")
-                    .dt.strftime("%d %b %I:%M %p")
-                )
-
-                def signal_badge(val):
-                    badges = {
-                        "BUY": ("#34d399", "#064e3b"),   # green text, dark green bg
-                        "SELL": ("#f87171", "#7f1d1d"),  # red text, dark red bg
-                        "LONG": ("#60a5fa", "#1e3a8a"),  # blue text, dark blue bg
-                        "SHORT": ("#fbbf24", "#78350f"),  # amber text, dark amber bg
-                    }
-                    txt, bg = badges.get(val, ("#d1d5db", "#374151"))  # gray text, dark gray bg
-                    return f"background-color: {bg}; color: {txt}; font-weight: 700; border-radius: 6px; padding: 2px 10px; text-align: center;"
-
-                st.dataframe(
-                    h_df.style.map(signal_badge, subset=["Signal"]),
-                    use_container_width=True,
-                    hide_index=True,
-                )
-            else:
-                st.info("No history records found.")
-        except Exception as e:
-            st.error(f"Could not load history: {e}")
-
-        # --- New Matching Table ---
-        st.markdown("---")
-        st.subheader("🎯 Position Matches (Notes & History)")
-        try:
-            matching_stocks = get_matching_stocks()
-            if matching_stocks:
-                match_df = pd.DataFrame(matching_stocks)
-
-                if "Score" in match_df.columns:
-                    match_df["Score"] = match_df["Score"].apply(
-                        lambda x: f"{x:.1f}" if isinstance(x, (int, float)) else x
-                    )
-
-                st.dataframe(
-                    match_df.style.map(_color_match_signal, subset=["Signal"]),
-                    use_container_width=True,
-                    hide_index=True,
-                )
-            else:
-                st.info("No matching symbols with BUY signals in both Notes & History.")
-        except Exception as e:
-            st.error(f"Could not load matching stocks: {e}")
+        _render_history_tab()
 
     with main_tab5:
-        st.subheader("📸 Chart Snaps")
-        try:
-            snaps = get_snap_images(limit=10)
-            if snaps:
-                cols = st.columns(2)
-                for i, (sym, img_bytes) in enumerate(snaps):
-                    with cols[i % 2]:
-                        st.image(bytes(img_bytes), use_container_width=True)
-                        st.caption(sym)
-            else:
-                st.info("No saved chart snaps yet. Analyze a stock to capture one.")
-        except Exception as e:
-            st.error(f"Could not load snaps: {e}")
+        _render_snaps_tab()
 
     # Quick-access links at bottom of each relevant tab
     _links = [

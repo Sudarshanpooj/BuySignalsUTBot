@@ -11,6 +11,19 @@ import matplotlib.pyplot as plt
 from bs4 import BeautifulSoup as bs
 from datetime import date, datetime, timedelta
 import time
+
+
+def _trading_days_before(end_date: datetime, sessions: int) -> datetime:
+    """Return a date that is `sessions` trading days before end_date (weekends excluded)."""
+    current = end_date
+    count = 0
+    while count < sessions:
+        current = current - timedelta(days=1)
+        if current.weekday() < 5:  # Monday=0 ... Friday=4
+            count += 1
+    return current
+
+
 import requests
 import io
 import re
@@ -99,6 +112,7 @@ st.markdown(
 def get_stock_history_cached(limit=100):
     """Cached thin wrapper around supabase_db.get_stock_history."""
     from supabase_db import get_stock_history as _gsh
+
     return _gsh(limit=limit)
 
 
@@ -115,6 +129,7 @@ def get_snap_images_cached(limit=10):
 # them changes — not when Tab 1 widgets (dropdown, Run) trigger a full rerun.
 # On a full-app rerun they still execute, but most work is short-circuited
 # by the caches above.
+
 
 @st.fragment
 def _render_notes_tab():
@@ -154,9 +169,9 @@ def _render_history_tab():
             )
 
             _BADGES = {
-                "BUY":   ("#34d399", "#064e3b"),
-                "SELL":  ("#f87171", "#7f1d1d"),
-                "LONG":  ("#60a5fa", "#1e3a8a"),
+                "BUY": ("#34d399", "#064e3b"),
+                "SELL": ("#f87171", "#7f1d1d"),
+                "LONG": ("#60a5fa", "#1e3a8a"),
                 "SHORT": ("#fbbf24", "#78350f"),
             }
 
@@ -258,7 +273,9 @@ def get_matching_stocks():
                 score = float(m.group(1))
 
             pe_str = f"{float(pe):.1f}" if pe is not None else ""
-            market_cap_str = f"₹{float(market_cap):,.0f} Cr" if market_cap is not None else ""
+            market_cap_str = (
+                f"₹{float(market_cap):,.0f} Cr" if market_cap is not None else ""
+            )
 
             result.append(
                 {
@@ -318,7 +335,7 @@ def fetch_screener_data():
                 except requests.exceptions.RequestException as e:
                     last_err = e
                     if attempt < max_retries - 1:
-                        time.sleep(backoff * (2 ** attempt))
+                        time.sleep(backoff * (2**attempt))
             if r_data is None:
                 raise requests.exceptions.RequestException(
                     f"Failed to load Chartink page after {max_retries} attempts: {last_err}"
@@ -341,13 +358,15 @@ def fetch_screener_data():
             response = None
             for attempt in range(max_retries):
                 try:
-                    response = s.post(process_url, headers=headers, data=condition, timeout=15)
+                    response = s.post(
+                        process_url, headers=headers, data=condition, timeout=15
+                    )
                     response.raise_for_status()
                     break
                 except requests.exceptions.RequestException as e:
                     last_err = e
                     if attempt < max_retries - 1:
-                        time.sleep(backoff * (2 ** attempt))
+                        time.sleep(backoff * (2**attempt))
             if response is None:
                 raise requests.exceptions.RequestException(
                     f"Failed to post Chartink screener after {max_retries} attempts: {last_err}"
@@ -382,18 +401,23 @@ def get_screener_data_cached(refresh=False):
 
 
 @st.cache_data(show_spinner=False)
-def _build_screener_display(min_change: float, show_count: int,
-                             nsecodes: tuple, per_chgs: tuple, closes: tuple):
+def _build_screener_display(
+    min_change: float, show_count: int, nsecodes: tuple, per_chgs: tuple, closes: tuple
+):
     """
     Filter + sort screener data and pre-compute summary stats.
     Returns only plain Python/pandas objects (no Styler — those aren't
     serialisable by st.cache_data).  Styling happens in the render function.
     """
-    df = pd.DataFrame({"nsecode": list(nsecodes), "per_chg": list(per_chgs),
-                        "close": list(closes)})
-    filtered = df[df["per_chg"] >= min_change].sort_values(
-        "per_chg", ascending=False
-    ).head(show_count).reset_index(drop=True)
+    df = pd.DataFrame(
+        {"nsecode": list(nsecodes), "per_chg": list(per_chgs), "close": list(closes)}
+    )
+    filtered = (
+        df[df["per_chg"] >= min_change]
+        .sort_values("per_chg", ascending=False)
+        .head(show_count)
+        .reset_index(drop=True)
+    )
     if filtered.empty:
         return None, None, None, None, None, None
 
@@ -401,31 +425,60 @@ def _build_screener_display(min_change: float, show_count: int,
     display.columns = ["Stock Code", "Change (%)", "Close Price (₹)"]
     display.insert(0, "Rank", range(1, len(display) + 1))
     csv = filtered.to_csv(index=False)
-    n   = len(filtered)
+    n = len(filtered)
     avg = round(float(filtered["per_chg"].mean()), 2)
     top = round(float(filtered["per_chg"].max()), 2)
-    lo  = round(float(filtered["close"].min()), 0)
-    hi  = round(float(filtered["close"].max()), 0)
+    lo = round(float(filtered["close"].min()), 0)
+    hi = round(float(filtered["close"].max()), 0)
     return display, csv, n, avg, top, (lo, hi)
+
+
+def _render_screener_sidebar():
+    """
+    Global sidebar filters for the screener.  Rendered once at app start so
+    the controls are visible on every tab (especially Tab 1) and they also
+    drive the Tab 1 screened-stocks dropdown.
+    """
+    st.sidebar.title("⚙️ Screener Filters")
+    st.sidebar.slider(
+        "Minimum Change (%)",
+        min_value=0.0,
+        max_value=10.0,
+        value=0.3,
+        step=0.1,
+        key="min_change_filter",
+        help="Filter stocks by minimum percentage change",
+    )
+    st.sidebar.number_input(
+        "Show Top N Stocks",
+        min_value=5,
+        max_value=100,
+        value=30,
+        step=5,
+        key="show_count_filter",
+        help="Number of stocks to display",
+    )
+    st.sidebar.markdown("---")
+    st.sidebar.markdown("### 🪙 About Screener")
+    st.sidebar.info(
+        "Find stocks showing strong long-term momentum and liquidity. It "
+        "selects shares with high monthly RSI, positive MACD, sufficient "
+        "price, volume, and market value. It also checks if recent MACD "
+        "values are breaking above their highest level from the past 35 "
+        "months, signaling potential bullish strength."
+        "\n\n\n ~Sudarshan Poojary"
+    )
 
 
 @st.fragment
 def render_screener_tab():
     """
-    @st.fragment: when the sliders inside change, ONLY this fragment reruns —
-    not the full app.  Tab 1 dropdown picks will never re-execute this.
+    Screener tab content.  Sidebar filters are rendered globally.
+    @st.fragment keeps interactions inside this tab from rerunning the full app.
     """
-    sc1, sc2 = st.columns([3, 1])
-    with sc1:
-        min_change = st.slider(
-            "Minimum Change (%)", 0.0, 10.0, 0.3, 0.1, key="min_change_filter"
-        )
-    with sc2:
-        show_count = st.number_input(
-            "Top N", min_value=5, max_value=100, value=30, step=5
-        )
+    min_change = st.session_state.get("min_change_filter", 0.3)
+    show_count = st.session_state.get("show_count_filter", 30)
 
-    # Data is already in session_state — no network call here
     stock_data = get_screener_data_cached()
 
     if stock_data.empty:
@@ -439,23 +492,26 @@ def render_screener_tab():
 
     src = stock_data[required]
     display_df, csv, n, avg, top, price_range = _build_screener_display(
-        float(min_change), int(show_count),
-        tuple(src["nsecode"]), tuple(src["per_chg"]), tuple(src["close"]),
+        float(min_change),
+        int(show_count),
+        tuple(src["nsecode"]),
+        tuple(src["per_chg"]),
+        tuple(src["close"]),
     )
 
     if display_df is None:
         st.warning(f"⚠️ No stocks found with change > {min_change}%.")
         return
 
-    st.success(f"✅ {n} stocks match the criteria")
+    st.success(f"✅ Found {n} stocks matching our criteria : Multi-Year Breakout Stocks"
+    )
     m1, m2, m3, m4 = st.columns(4)
-    m1.metric("📊 Total", n)
-    m2.metric("📈 Avg Change", f"{avg:.2f}%", f"+{avg:.2f}%")
-    m3.metric("🔝 Top Gainer", f"{top:.2f}%", f"+{top:.2f}%")
+    m1.metric("📊 Total Stocks", n)
+    m2.metric("📈 Avg Change", f"{avg:.2f}%", delta=f"+{avg:.2f}%")
+    m3.metric("🔝 Top Gainer", f"{top:.2f}%", delta=f"+{top:.2f}%")
     lo, hi = price_range
     m4.metric("💰 Price Range", f"₹{lo:.0f} – ₹{hi:.0f}")
 
-    # Styling applied here, outside cache (Styler isn't serialisable)
     def _col(val):
         c = "#28a745" if val > 4.5 else "#17a2b8" if val > 2.95 else "#6c757d"
         return f"color:{c};font-weight:bold"
@@ -468,13 +524,14 @@ def render_screener_tab():
     dl_col, info_col = st.columns([1, 4])
     with dl_col:
         st.download_button(
-            "📥 Download CSV", csv,
-            file_name=f"screener_{date.today()}.csv",
+            "📥 Download CSV",
+            csv,
+            file_name=f"stock_screener_{date.today()}.csv",
             mime="text/csv",
             use_container_width=True,
         )
     with info_col:
-        st.caption("💡 Data cached per session · refreshes every 3 min")
+        st.caption("💡 Data refreshes every 5 minutes")
 
 
 @st.cache_data(ttl=600)
@@ -510,7 +567,9 @@ def fetch_stock_data(symbol, start_date, end_date, retries=3, delay=2):
             ohlc_cols = ["Open", "High", "Low", "Close"]
             missing_ohlc = [c for c in ohlc_cols if c not in data.columns]
             if missing_ohlc:
-                last_err = ValueError(f"Missing OHLC columns {missing_ohlc} for {symbol}")
+                last_err = ValueError(
+                    f"Missing OHLC columns {missing_ohlc} for {symbol}"
+                )
                 continue
 
             data = data.dropna(subset=ohlc_cols)
@@ -519,7 +578,9 @@ def fetch_stock_data(symbol, start_date, end_date, retries=3, delay=2):
                 last_err = ValueError(f"No valid OHLC rows for {symbol}")
                 continue
             if len(data) < 2:
-                last_err = ValueError(f"Insufficient data for {symbol}: need at least 2 rows")
+                last_err = ValueError(
+                    f"Insufficient data for {symbol}: need at least 2 rows"
+                )
                 continue
 
             return data
@@ -530,8 +591,10 @@ def fetch_stock_data(symbol, start_date, end_date, retries=3, delay=2):
             last_err = e
             st.warning(f"Fetch attempt {attempt + 1} failed for {symbol}: {e}")
         if attempt < retries - 1:
-            time.sleep(delay * (2 ** attempt))
-    raise Exception(f"Failed to fetch data for {symbol} after {retries} attempts: {last_err}")
+            time.sleep(delay * (2**attempt))
+    raise Exception(
+        f"Failed to fetch data for {symbol} after {retries} attempts: {last_err}"
+    )
 
 
 def validate_stock_data(data, symbol):
@@ -781,9 +844,7 @@ def create_mplfinance_chart(data, symbol, key_value, atr_period, pe="N/A"):
                 )
                 start = i
         color = "#d4f5d4" if pos[start] == 1 else "#fbd6d6"
-        ax_price.axvspan(
-            start - 0.5, len(pos) - 0.5, color=color, alpha=0.18, zorder=0
-        )
+        ax_price.axvspan(start - 0.5, len(pos) - 0.5, color=color, alpha=0.18, zorder=0)
 
     # Key price levels (recent swing highs/lows)
     seen = set()
@@ -792,9 +853,7 @@ def create_mplfinance_chart(data, symbol, key_value, atr_period, pe="N/A"):
         if key in seen:
             continue
         seen.add(key)
-        ax_price.axhline(
-            lvl, color="#1f6feb", linestyle="--", linewidth=0.8, alpha=0.7
-        )
+        ax_price.axhline(lvl, color="#1f6feb", linestyle="--", linewidth=0.8, alpha=0.7)
         ax_price.annotate(
             f"R {lvl:.2f}",
             xy=(n - 1, lvl),
@@ -812,9 +871,7 @@ def create_mplfinance_chart(data, symbol, key_value, atr_period, pe="N/A"):
         if key in seen:
             continue
         seen.add(key)
-        ax_price.axhline(
-            lvl, color="#d97706", linestyle="--", linewidth=0.8, alpha=0.7
-        )
+        ax_price.axhline(lvl, color="#d97706", linestyle="--", linewidth=0.8, alpha=0.7)
         ax_price.annotate(
             f"S {lvl:.2f}",
             xy=(n - 1, lvl),
@@ -956,15 +1013,18 @@ def main():
         unsafe_allow_html=True,
     )
 
-    # Build screened_options without iterrows (vectorised — ~5x faster)
+    # Global screener sidebar (filters + About) — always visible
+    _render_screener_sidebar()
+
+    # Pre-load screener data so the Tab 1 dropdown is available immediately.
+    # This is lazy: it only fetches once per session (cached in session_state).
+    get_screener_data_cached()
+
+    # Build screened_options without iterrows (vectorised)
     screened_options = []
     if "screener_data" in st.session_state:
         _sd = st.session_state.screener_data
-        if (
-            not _sd.empty
-            and "nsecode" in _sd.columns
-            and "per_chg" in _sd.columns
-        ):
+        if not _sd.empty and {"nsecode", "per_chg"}.issubset(_sd.columns):
             _mchg = st.session_state.get("min_change_filter", 0.3)
             _df = _sd[_sd["per_chg"] >= _mchg].sort_values("per_chg", ascending=False)
             screened_options = (
@@ -979,15 +1039,10 @@ def main():
     with main_tab1:
         # ── Toolbar row ──────────────────────────────────────────────────────
         st.markdown('<div class="toolbar-row">', unsafe_allow_html=True)
-        tc1, tc2, tc3, tc4, tc5 = st.columns([2.8, 0.9, 1.6, 1.6, 0.7])
+        # Columns: symbol, exchange, start, end, run
+        tc1, tc2, tc3, tc4, tc5 = st.columns([2.5, 0.9, 1.5, 1.5, 0.8])
 
         with tc1:
-            def _on_sym_change():
-                pass  # symbol_input_key already holds the value
-
-            # No `value=` when `key=` is set — Streamlit ignores value when key
-            # already exists in session_state, but evaluating the expression still
-            # adds work and can confuse Streamlit's widget-diff engine.
             if "symbol_input_key" not in st.session_state:
                 st.session_state["symbol_input_key"] = st.session_state.get(
                     "symbol_to_analyze", "PRECWIRE"
@@ -1016,7 +1071,7 @@ def main():
         with tc3:
             start_date = st.date_input(
                 "Start",
-                value=datetime(2025, 10, 15),
+                value=_trading_days_before(datetime.now() + timedelta(days=1), 210),
                 max_value=datetime.now(),
                 label_visibility="collapsed",
             )
@@ -1036,23 +1091,19 @@ def main():
 
         st.markdown("</div>", unsafe_allow_html=True)
 
-        # ── Quick-select screened stocks (only if data is loaded) ────────────
-        if screened_options:
-            st.markdown('<div class="quickselect-row">', unsafe_allow_html=True)
+        # ── Screener quick-select (clearly visible below the toolbar) ───────────
+        def _on_quick_select():
+            sel = st.session_state.get("quick_select_box", "")
+            if sel and sel != "— Pick a screened stock —":
+                st.session_state.symbol_input_key = sel.split(" ")[0]
 
-            def _on_quick_select():
-                sel = st.session_state.get("quick_select_box", "")
-                if sel and sel != "— Pick a screened stock —":
-                    st.session_state.symbol_input_key = sel.split(" ")[0]
-
-            st.selectbox(
-                "Screened stocks",
-                ["— Pick a screened stock —"] + screened_options,
-                key="quick_select_box",
-                label_visibility="collapsed",
-                on_change=_on_quick_select,
-            )
-            st.markdown("</div>", unsafe_allow_html=True)
+        _qs_options = ["— Pick a screened stock —"] + screened_options
+        st.selectbox(
+            "📋 Pick from screened stocks",
+            _qs_options,
+            key="quick_select_box",
+            on_change=_on_quick_select,
+        )
 
         # ── Advanced Settings ────────────────────────────────────────────────
         with st.expander("⚙️ Advanced Settings", expanded=False):
@@ -1100,10 +1151,14 @@ def main():
                             market_cap_val = info.get("marketCap")
                             PE = (
                                 round(pe_val, 1)
-                                if pe_val and isinstance(pe_val, (int, float)) and pe_val > 0
+                                if pe_val
+                                and isinstance(pe_val, (int, float))
+                                and pe_val > 0
                                 else "N/A"
                             )
-                            market_cap_crores = market_cap_val / 1e7 if market_cap_val else None
+                            market_cap_crores = (
+                                market_cap_val / 1e7 if market_cap_val else None
+                            )
                         except Exception:
                             company_name = full_symbol
                             PE = "N/A"
@@ -1114,7 +1169,9 @@ def main():
                     current_price = round(analyzed_data["Close"].iloc[-1], 2)
                     if len(analyzed_data) >= 2:
                         price_change = round(
-                            analyzed_data["Close"].iloc[-1] - analyzed_data["Close"].iloc[-2], 2
+                            analyzed_data["Close"].iloc[-1]
+                            - analyzed_data["Close"].iloc[-2],
+                            2,
                         )
                         price_change_pct = round(
                             (price_change / analyzed_data["Close"].iloc[-2]) * 100, 2
@@ -1124,8 +1181,10 @@ def main():
 
                     latest_position = analyzed_data["Position"].iloc[-1]
                     position_text = (
-                        "Long" if latest_position == 1
-                        else "Short" if latest_position == -1
+                        "Long"
+                        if latest_position == 1
+                        else "Short"
+                        if latest_position == -1
                         else "Neutral"
                     )
                     trailing_stop = round(analyzed_data["xATRTrailingStop"].iloc[-1], 2)
@@ -1145,8 +1204,10 @@ def main():
 
                     # Header band
                     sig_color = {
-                        "BUY": "#34d399", "LONG": "#60a5fa",
-                        "SELL": "#f87171", "SHORT": "#fbbf24",
+                        "BUY": "#34d399",
+                        "LONG": "#60a5fa",
+                        "SELL": "#f87171",
+                        "SHORT": "#fbbf24",
                     }.get(latest_signal, "#9ca3af")
                     st.markdown(
                         f"""
@@ -1157,8 +1218,8 @@ def main():
                           <span style="font-size:22px; font-weight:800; color:#e2e8f0;">
                               ₹{current_price:,}
                           </span>
-                          <span style="font-size:13px; color:{'#34d399' if price_change >= 0 else '#f87171'};">
-                              {'▲' if price_change >= 0 else '▼'} {abs(price_change)} ({abs(price_change_pct)}%)
+                          <span style="font-size:13px; color:{"#34d399" if price_change >= 0 else "#f87171"};">
+                              {"▲" if price_change >= 0 else "▼"} {abs(price_change)} ({abs(price_change_pct)}%)
                           </span>
                           <span style="margin-left:auto; background:{sig_color}22;
                                        color:{sig_color}; border:1px solid {sig_color}55;
@@ -1189,7 +1250,9 @@ def main():
                         # Save snap silently
                         try:
                             _buf = io.BytesIO()
-                            fig.savefig(_buf, format="png", bbox_inches="tight", dpi=100)
+                            fig.savefig(
+                                _buf, format="png", bbox_inches="tight", dpi=100
+                            )
                             _buf.seek(0)
                             save_snap_image(full_symbol, _buf.read())
                             _buf.close()
@@ -1247,10 +1310,11 @@ def main():
 
     # Quick-access links at bottom of each relevant tab
     _links = [
-        ("🚀 Stocky Mind Screener",
-         "https://chartink.com/screener/stocks-trading-within-25-of-their-52-week-high-omkar-banne"),
-        ("📊 Multi-Year Breakout",
-         "https://chartink.com/screener/multi-year-breakout"),
+        (
+            "🚀 Stocky Mind Screener",
+            "https://chartink.com/screener/stocks-trading-within-25-of-their-52-week-high-omkar-banne",
+        ),
+        ("📊 Multi-Year Breakout", "https://chartink.com/screener/multi-year-breakout"),
     ]
     for _tab in (main_tab1, main_tab2):
         with _tab:

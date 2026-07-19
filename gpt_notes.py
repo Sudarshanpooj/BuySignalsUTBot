@@ -285,21 +285,21 @@ html,body,[class*="css"]{font-family:'Mulish',sans-serif!important}
         c1, c2, c3 = st.columns([3, 1.5, 1.5])
         with c1:
             search = st.text_input(
-                "",
+                "Search",
                 placeholder="🔍  Search symbol or content…",
                 key="gn_search",
                 label_visibility="collapsed",
             )
         with c2:
             sort_opt = st.selectbox(
-                "",
+                "Sort",
                 ["Latest", "Score ↓", "Score ↑", "Price Chng % ↓", "Price Chng % ↑"],
                 key="gn_sort",
                 label_visibility="collapsed",
             )
         with c3:
             filt = st.selectbox(
-                "",
+                "Filter",
                 ["All", "Watchlist ⭐"],
                 key="gn_filt",
                 label_visibility="collapsed",

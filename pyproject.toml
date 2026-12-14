@@ -4,17 +4,17 @@ version = "0.1.0"
 description = "Add your description here"
 requires-python = ">=3.11"
 dependencies = [
-    "beautifulsoup4>=4.13.5",
-    "matplotlib>=3.10.6",
-    "mplfinance>=0.12.10b0",
-    "numpy>=2.3.2",
-    "pandas>=2.3.2",
+    "beautifulsoup4==4.13.5",
+    "matplotlib==3.10.6",
+    "mplfinance==0.12.10b0",
+    "numpy==2.3.2",
+    "pandas==2.3.2",
     "pillow==12.1.1",
     "protobuf==6.33.5",
-    "psycopg2-binary>=2.9.11",
-    "requests>=2.32.5",
-    "six>=1.17.0",
-    "streamlit>=1.49.1",
+    "psycopg2-binary==2.9.11",
+    "requests==2.32.5",
+    "six==1.17.0",
+    "streamlit==1.68.0",
     "urllib3==2.6.3",
-    "yfinance>=0.2.65",
+    "yfinance==0.2.65",
 ]

@@ -5,7 +5,7 @@ Supabase PostgreSQL Connectivity Module
 Reusable database connection layer for Supabase PostgreSQL.
 
 Connection string format:
-    postgresql://USER:PASSWORD@HOST:PORT/DBNAME
+    Configure SUPABASE_DATABASE_URL in Streamlit Secrets or the environment.
 """
 
 import os
@@ -18,20 +18,33 @@ from psycopg2.extras import RealDictCursor
 # ---------------------------------------------------------------------------
 # CONFIGURATION — single source of truth for the connection string
 # ---------------------------------------------------------------------------
-SUPABASE_DSN = (
-    os.environ.get("SUPABASE_DATABASE_URL")
-    or (
-        "postgresql://postgres.yvkjsrqiozoxfjjqkrsf:MarketTrace%401999"
-        "@aws-1-ap-northeast-1.pooler.supabase.com:6543/postgres"
-    )
-)
+def _get_supabase_dsn():
+    """Load the database URL without embedding credentials in source."""
+    dsn = os.environ.get("SUPABASE_DATABASE_URL")
+    if dsn:
+        return dsn
 
+    try:
+        import streamlit as st
+
+        return st.secrets.get("SUPABASE_DATABASE_URL")
+    except Exception:
+        # This module can also be imported by scripts outside Streamlit.
+        return None
+
+
+SUPABASE_DSN = _get_supabase_dsn()
 
 # ---------------------------------------------------------------------------
 # CONNECTION
 # ---------------------------------------------------------------------------
 def get_connection():
     """Return a fresh psycopg2 connection."""
+    if not SUPABASE_DSN:
+        raise RuntimeError(
+            "SUPABASE_DATABASE_URL is not configured. Set it in Streamlit "
+            "Secrets or as an environment variable."
+        )
     return psycopg2.connect(SUPABASE_DSN, connect_timeout=10)
 
 

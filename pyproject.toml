@@ -2,7 +2,7 @@
 name = "repl-nix-workspace"
 version = "0.1.0"
 description = "Add your description here"
-requires-python = ">=3.11"
+requires-python = ">=3.12,<3.13"
 dependencies = [
     "beautifulsoup4==4.13.5",
     "matplotlib==3.10.6",
@@ -12,6 +12,7 @@ dependencies = [
     "pillow==12.1.1",
     "protobuf==6.33.5",
     "psycopg2-binary==2.9.11",
+    "pyarrow==21.0.0",
     "requests==2.32.5",
     "six==1.17.0",
     "streamlit==1.68.0",

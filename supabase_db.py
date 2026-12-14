@@ -45,7 +45,7 @@ def get_connection():
             "SUPABASE_DATABASE_URL is not configured. Set it in Streamlit "
             "Secrets or as an environment variable."
         )
-    return psycopg2.connect(SUPABASE_DSN, connect_timeout=10)
+    return psycopg2.connect(SUPABASE_DSN, connect_timeout=10,sslmode="require")
 
 
 @contextmanager

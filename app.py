@@ -48,9 +48,23 @@ st.set_page_config(
 # ── DB init once per session, not on every rerun ──────────────────────────
 # init_tables() opens a connection and runs DDL; running it every rerun costs
 # 50-100 ms.  Guard it with a session-state flag so it only runs once.
+
+# ── DB initialization ─────────────────────────────────────────────
 if "db_ready" not in st.session_state:
-    init_tables()
-    st.session_state["db_ready"] = True
+    try:
+        init_tables()
+        st.session_state["db_ready"] = True
+        st.session_state["db_error"] = None
+
+    except Exception as e:
+        st.session_state["db_ready"] = False
+        st.session_state["db_error"] = str(e)
+        print(f"Database initialization failed: {e}", flush=True)
+
+if not st.session_state["db_ready"]:
+    st.warning(
+        "Database connection is unavailable. "
+        "Stock analysis may work, but database features may be unavailable.")
 
 st.markdown(
     """

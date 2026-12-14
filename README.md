@@ -1,0 +1,2 @@
+# StockPredictionApplication
+Stock market prediction
